@@ -17,3 +17,5 @@ Upload file aplikasi ke root repository GitHub Pages. Pertahankan config.js prod
 Uji tambah/edit jadwal lintas hari, mode blocked/limited/allowed, refresh siswa, serta status admin pada akun uji sebelum ujian nyata. Pemeriksaan sintaks bukan pengujian Firebase langsung. Rules lama masih memiliki keterbatasan isolasi data siswa dan penguncian lintas UID; browser bukan kiosk yang tidak dapat dilewati.
 
 V20.2: menu Rekap Tugas & Catatan. Publish firestore.rules sebelum menggunakan.
+
+V21.0: upload files to existing repository; preserve production config.js. Publish updated firestore.rules to restore internal builder permissions. Recap creation returns to list; choose Isi / lihat nilai to assess. Internal student runner is not included. Existing legacy authentication/security limitations remain. Test with a trial account before production use.
