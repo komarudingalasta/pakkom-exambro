@@ -923,3 +923,4 @@ body[data-view*="control"] tbody tr:hover{background:#fafcff}
 
 /* V20.1.1 */
 .v201-check{display:block;margin-top:10px}.form-grid-2 .form-grid-2{gap:8px}.field-help{line-height:1.45}
+.rc-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}.rc-grid label,.rc-wrap label{display:block;margin:8px 0}.rc-grid input{width:100%;min-width:0}.rc-item{padding:14px 0;border-bottom:1px solid #dbe3ed}.rc-table select{min-width:64px;padding:8px 4px;border-radius:8px}.rc-table td small{display:block;color:#64748b}.rc-L{background:#dcfce7;color:#166534}.rc-S{background:#fef3c7;color:#92400e}.rc-K{background:#fee2e2;color:#991b1b}.rc-empty{background:#f1f5f9}.rc-table td,.rc-table th{padding:8px 4px}.rc-wrap .table-wrap{overflow-x:auto}
