@@ -348,3 +348,6 @@ Admin-only Rekap Tugas & Catatan; publish rules baru. Simpan manual, ekspor Exce
 - Separate recap settings and assessment; direct L/S/K buttons, search, incomplete filter, sticky save.
 - Restored missing internal question and secret rules. Existing data schema retained.
 - Syntax checked; live Firebase/browser testing not performed.
+
+## V21.0.1 Recap Save Fix
+Store category values as a map of arrays; decode on edit. Firestore rules unchanged.
