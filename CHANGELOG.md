@@ -351,3 +351,6 @@ Admin-only Rekap Tugas & Catatan; publish rules baru. Simpan manual, ekspor Exce
 
 ## V21.0.1 Recap Save Fix
 Store category values as a map of arrays; decode on edit. Firestore rules unchanged.
+
+## V21.1
+Multi-class recap: shared settings, class-specific records, legacy rows preserved, Excel per class and combined. Existing classes cannot be removed. Rules unchanged.
