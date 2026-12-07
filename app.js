@@ -363,12 +363,19 @@ async function recapAdmin(){
  app.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{let r=docs[+b.dataset.del];if(!await pakkomConfirm('Hapus perekapan '+r.title+'?'))return;try{await col.doc(r.id).delete();recapAdmin()}catch(e){pakkomAlert(e.message)}});
  }catch(e){pakkomAlert('Rekap gagal dimuat: '+e.message)}
 }
+// Firestore does not accept arrays nested directly inside arrays.
+function recapDecodeValues(v){
+ if(Array.isArray(v))return v.map(a=>a.slice());
+ return [v.task,v.note].map(a=>a.slice());
+}
+function recapEncodeValues(v){return {task:v[0].slice(),note:v[1].slice()};}
 async function recapEdit(original, filling=false){
  if(!(await isAdmin()))return adminLogin();
  try{
  const students=(await db.collection('students').get()).docs.map(d=>({id:d.id,...d.data()})).filter(s=>s.active===true&&s.approved===true);
  const classes=[...new Set(students.map(s=>s.classId).filter(Boolean))].sort();
  const r=original?JSON.parse(JSON.stringify(original)):{title:'',classId:classes[0]||'',weights:[50,50],values:[[100,80,60],[100,80,60]],rows:[]};
+ r.values=recapDecodeValues(r.values);
  const ref=r.id?db.collection('taskRecaps').doc(r.id):db.collection('taskRecaps').doc();
  let dirty=false,busy=false;
  const labels=['Lengkap','Sedang','Kurang'], codes=['L','S','K'];
@@ -385,7 +392,7 @@ async function recapEdit(original, filling=false){
  top(filling?'Pengisian Penilaian':'Pengaturan Perekapan',`<main class="wrap rc-wrap">${filling?assessment:settings}<div class="v21-save"><p id="rcStatus" role="status">Siap</p><div class="actions"><button class="btn" id="rcSave">${filling?'Simpan Penilaian':'Simpan Perekapan'}</button>${filling?'<button class="btn gray" id="rcExcel">Excel</button>':''}</div></div></main>`,async()=>{if(busy)return;if(!dirty||await pakkomConfirm('Keluar tanpa menyimpan perubahan?'))recapAdmin()},'Kembali');
  function refresh(){if(filling)drawRows();else el('rcValid').textContent=valid()?'Pengaturan valid':'Isi nama, kelas, nilai 0–100 dan total bobot 100%.';}
  if(filling){el('rcSearch').oninput=drawRows;el('rcOnly').onchange=drawRows;['T','N'].forEach((k,j)=>el('rcAll'+k).onclick=async()=>{if(!busy&&await pakkomConfirm('Ubah semua kategori '+(j?'catatan':'tugas')+' menjadi Lengkap?')){r.rows.forEach(x=>x[j?'note':'task']='L');mark();drawRows()}});}else{app.querySelectorAll('#rcTitle,[id^=rcW],[id^=rcV]').forEach(x=>{if(x.tagName==='INPUT')x.oninput=()=>{read();mark();refresh()}});el('rcClass').onchange=()=>{r.classId=el('rcClass').value;roster();mark();refresh()};}
- el('rcSave').onclick=async()=>{read();if(!valid()||busy)return pakkomAlert('Periksa pengaturan terlebih dahulu.');busy=true;el('rcSave').disabled=true;const snapshot=JSON.stringify(r);try{const data=JSON.parse(snapshot);delete data.id;await ref.set({...data,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});dirty=JSON.stringify(r)!==snapshot;r.id=ref.id;if(!dirty){await recapAdmin();return;}el('rcStatus').textContent='Ada perubahan belum disimpan';if(el('rcClass'))el('rcClass').disabled=true;}catch(e){el('rcStatus').textContent='Gagal menyimpan: '+e.message}finally{busy=false;if(el('rcSave'))el('rcSave').disabled=false}};
+ el('rcSave').onclick=async()=>{read();if(!valid()||busy)return pakkomAlert('Periksa pengaturan terlebih dahulu.');busy=true;el('rcSave').disabled=true;const snapshot=JSON.stringify(r);try{const data=JSON.parse(snapshot);delete data.id;data.values=recapEncodeValues(data.values);await ref.set({...data,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});dirty=JSON.stringify(r)!==snapshot;r.id=ref.id;if(!dirty){await recapAdmin();return;}el('rcStatus').textContent='Ada perubahan belum disimpan';if(el('rcClass'))el('rcClass').disabled=true;}catch(e){el('rcStatus').textContent='Gagal menyimpan: '+e.message}finally{busy=false;if(el('rcSave'))el('rcSave').disabled=false}};
  if(filling) el('rcExcel').onclick=()=>{read();if(!valid())return pakkomAlert('Pengaturan belum valid.');if(typeof XLSX==='undefined')return pakkomAlert('Excel belum dimuat.');let rows=[['Nama perekapan',r.title],['Kelas',r.classId],['Bobot tugas',r.weights[0]],['Bobot catatan',r.weights[1]],['Kategori','Nilai tugas','Nilai catatan'],...labels.map((l,i)=>[l,r.values[0][i],r.values[1][i]]),[],['NIS','Nama','Kategori tugas','Nilai tugas','Kategori catatan','Nilai catatan','Nilai akhir'],...r.rows.map(x=>[x.nis,x.name,x.task,score(x.task,0),x.note,score(x.note,1),total(x)])];let w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet(rows),'Rekap');XLSX.writeFile(w,'Rekap-'+r.classId+'.xlsx')};refresh();}
  render();
  }catch(e){pakkomAlert('Gagal membuka perekapan: '+e.message)}
