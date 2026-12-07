@@ -354,3 +354,6 @@ Store category values as a map of arrays; decode on edit. Firestore rules unchan
 
 ## V21.1
 Multi-class recap: shared settings, class-specific records, legacy rows preserved, Excel per class and combined. Existing classes cannot be removed. Rules unchanged.
+
+## V21.2 Smart Ledger
+- Daftar, Fokus, Matriks; draft lokal; tampilan ringkas. Rules tetap.
