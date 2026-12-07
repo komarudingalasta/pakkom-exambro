@@ -342,3 +342,9 @@ FIRESTORE RULES:
 
 ## V20.2
 Admin-only Rekap Tugas & Catatan; publish rules baru. Simpan manual, ekspor Excel.
+
+## V21.0 Indigo Workspace
+- Fixed Indigo theme; grouped admin navigation, dashboard shortcuts.
+- Separate recap settings and assessment; direct L/S/K buttons, search, incomplete filter, sticky save.
+- Restored missing internal question and secret rules. Existing data schema retained.
+- Syntax checked; live Firebase/browser testing not performed.
