@@ -15,3 +15,5 @@ Upload file aplikasi ke root repository GitHub Pages. Pertahankan config.js prod
 
 ## Verifikasi
 Uji tambah/edit jadwal lintas hari, mode blocked/limited/allowed, refresh siswa, serta status admin pada akun uji sebelum ujian nyata. Pemeriksaan sintaks bukan pengujian Firebase langsung. Rules lama masih memiliki keterbatasan isolasi data siswa dan penguncian lintas UID; browser bukan kiosk yang tidak dapat dilewati.
+
+V20.2: menu Rekap Tugas & Catatan. Publish firestore.rules sebelum menggunakan.
