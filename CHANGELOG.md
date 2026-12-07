@@ -339,3 +339,6 @@ PERBAIKAN:
 FIRESTORE RULES:
 - Tidak berubah dari V16.1.
 ```
+
+## V20.2
+Admin-only Rekap Tugas & Catatan; publish rules baru. Simpan manual, ekspor Excel.
