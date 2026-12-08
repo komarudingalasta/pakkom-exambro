@@ -314,7 +314,7 @@ function showExamPreparation(x){
 }
 function embedUrl(url){var u=String(url||'');if(/docs\.google\.com\/forms/i.test(u)){if(u.indexOf('embedded=true')<0)u+=(u.indexOf('?')>=0?'&':'?')+'embedded=true';}return u;}
 async function launchExam(x){
- if(x.examType==='internal'){await pakkomAlert('Ujian internal belum dibuka untuk pengerjaan siswa. Hubungi admin untuk aktivasi akses aman.');return studentDashboard();}if(!https(x.url)){await pakkomAlert('Link ujian eksternal tidak valid.');return studentDashboard();}
+ if(x.examType==='internal')return openVerifiedInternalExam(x);if(!https(x.url)){await pakkomAlert('Link ujian eksternal tidak valid.');return studentDashboard();}
  if((toDate(x.startAt)&&nowMs()<toDate(x.startAt).getTime())||(toDate(x.endAt)&&nowMs()>=toDate(x.endAt).getTime())){await pakkomAlert('Ujian berada di luar periode akses.');return studentDashboard();}
  var ref=db.collection('examAttempts').doc(attemptId(x.id)),at;try{var snap=await ref.get({source:'server'});at=snap.exists?snap.data():null;}catch(e){msg('prepMsg','Status ujian tidak dapat diperiksa. Coba lagi saat online.');return;}if(at&&at.status==='completed'){await pakkomAlert('Ujian ini sudah selesai dikerjakan dan tidak dapat dibuka kembali.');return studentDashboard();}
  var b=el('beginExam');if(b){b.disabled=true;b.textContent='Membuka ujian…';}
@@ -1123,4 +1123,36 @@ async function studentIdentityManager(){
  el('identitySave').onclick=async()=>{var uid=el('identityUid').value.trim(),studentId=el('identityStudent').value;if(!uid||uid.length>128||uid.includes('/')||!studentId)return;var b=el('identitySave');b.disabled=true;try{if(!await pakkomConfirm('Pastikan UID telah diverifikasi sebagai akun siswa yang dipilih. Lanjutkan?'))return;await db.runTransaction(async tx=>{var ref=db.collection('studentIdentities').doc(uid),old=await tx.get(ref);if(old.exists&&old.data().studentId!==studentId)throw Error('UID sudah terkait siswa lain');tx.set(ref,{studentId:studentId,active:true})});await studentIdentityManager()}catch(e){if(el('identityMsg'))el('identityMsg').textContent=e.message}finally{b.disabled=false}};
  document.querySelectorAll('.identityToggle').forEach(b=>b.onclick=async()=>{b.disabled=true;try{var d=identities[Number(b.dataset.i)];await d.ref.update({active:!d.data().active});await studentIdentityManager()}catch(e){await pakkomAlert(e.message);b.disabled=false}});
  }catch(e){top('Identitas ujian siswa','<div class="wrap card">'+esc(e.message)+'<p>Periksa Firestore Rules dan koneksi.</p></div>',()=>v21Hub('more'),'Kembali')}
+}
+
+async function openVerifiedInternalExam(x){
+ var u=auth.currentUser,student=state.student;
+ if(!u||u.isAnonymous||!student)return pakkomAlert('Gunakan akun ujian terverifikasi dari admin.');
+ try{
+ var identity=await db.collection('studentIdentities').doc(u.uid).get({source:'server'});
+ if(!identity.exists||!identity.data().active||identity.data().studentId!==student.id)throw Error('Identitas ujian belum aktif');
+ var ref=db.collection('internalExamSessions').doc(u.uid).collection('attempts').doc(x.id);
+ var stamp=()=>firebase.firestore.FieldValue.serverTimestamp();
+ await db.runTransaction(async tx=>{var d=await tx.get(ref);if(d.exists){if(d.data().status!=='in_progress')throw Error('Ujian sudah selesai');return}tx.set(ref,{studentId:student.id,examId:x.id,status:'in_progress',answers:{},startedAt:stamp(),updatedAt:stamp()})});
+ var pair=await Promise.all([ref.get({source:'server'}),db.collection('internalExamQuestions').where('examId','==',x.id).get({source:'server'})]);
+ var qs=pair[1].docs.map(d=>Object.assign({},d.data(),{id:d.id})).sort((a,b)=>a.order-b.order);
+ if(!qs.length||qs.length!==x.questionCount)throw Error('Paket soal tidak lengkap');
+ if(auth.currentUser?.uid!==u.uid||state.student!==student)return;
+ var answers=pair[0].data().answers||{},i=0,busy=false,ended=false;
+ state.currentExam=x;
+ function draw(){
+ if(ended)return;
+ var q=qs[i];
+ app.innerHTML='<div class="wrap"><div class="card"><h2>'+esc(x.name)+'</h2><p>Soal '+(i+1)+' / '+qs.length+'</p><p id="v27Time"></p><div id="v27Question">'+internalQuestionMarkup(q,answers[q.id])+'</div><p id="v27Status">Jawaban disimpan saat berpindah soal</p><div class="row"><button class="btn gray" id="v27Prev" '+(i===0||x.allowBack===false?'disabled':'')+'>Sebelumnya</button><button class="btn" id="v27Next" '+(i===qs.length-1?'disabled':'')+'>Berikutnya</button></div><button class="btn block" id="v27Finish">Kirim jawaban</button></div></div>';
+ async function save(finish,delta){
+ if(busy||ended)return;busy=true;
+ try{var value=readInternalAnswer(el('v27Question'),q);var next=Object.assign({},answers,{[q.id]:value});if(new TextEncoder().encode(JSON.stringify(next)).length>600000)throw Error('Jawaban terlalu besar');
+ await db.runTransaction(async tx=>{var d=await tx.get(ref);if(!d.exists||d.data().status!=='in_progress')throw Error('Sesi terkunci');var patch={answers:Object.assign({},d.data().answers,{[q.id]:value}),updatedAt:stamp()};if(finish){patch.status='completed';patch.completedAt=stamp()}tx.update(ref,patch);next=patch.answers});
+ answers=next;if(finish){ended=true;clearInterval(timer);state.currentExam=null;await pakkomAlert('Jawaban tersimpan dan ujian selesai.');return studentDashboard()}i+=delta;draw();
+ }catch(e){if(el('v27Status'))el('v27Status').textContent='Gagal menyimpan: '+e.message}finally{busy=false}}
+ el('v27Prev').onclick=()=>save(false,-1);el('v27Next').onclick=()=>save(false,1);el('v27Finish').onclick=async()=>{if(await pakkomConfirm('Kirim dan kunci jawaban?'))save(true,0)};
+ }
+ var timer=setInterval(async()=>{if(ended||state.currentExam!==x){clearInterval(timer);return}var left=toDate(x.endAt).getTime()-nowMs();if(el('v27Time'))el('v27Time').textContent='Sisa waktu: '+Math.max(0,Math.ceil(left/1000))+' detik';if(left<=0&&!busy){ended=true;clearInterval(timer);try{await ref.update({status:'completed',completedAt:stamp(),updatedAt:stamp()});state.currentExam=null;await pakkomAlert('Waktu habis. Jawaban yang sudah tersimpan dikunci.');studentDashboard()}catch(e){app.innerHTML='<div class="card">Waktu habis. Status belum tersinkron. Muat ulang dan hubungi admin.</div>'}}},1000);
+ draw();
+ }catch(e){await pakkomAlert('Ujian belum dapat dibuka: '+e.message)}
 }
