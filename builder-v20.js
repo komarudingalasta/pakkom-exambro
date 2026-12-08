@@ -2,8 +2,8 @@
 (function(){
 'use strict';
 var app=document.getElementById('builderApp');
-if(typeof firebase==='undefined'||typeof firebaseConfig==='undefined'){app.innerHTML='<div class="v20-loading">Konfigurasi Firebase tidak ditemukan.</div>';return}
-if(!firebase.apps.length)firebase.initializeApp(firebaseConfig);
+if(typeof firebase==='undefined'||!window.FIREBASE_CONFIG){app.innerHTML='<div class="v20-loading">Konfigurasi Firebase tidak ditemukan.</div>';return}
+if(!firebase.apps.length)firebase.initializeApp(window.FIREBASE_CONFIG);
 var auth=firebase.auth(),db=firebase.firestore(),classes=[],step='info',timer=null;
 var draft={title:'',subject:'',classes:[],startAt:'',endAt:'',pin:'',shuffleQuestions:false,shuffleOptions:false,allowBack:true,showScore:false,questions:[]};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
