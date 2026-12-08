@@ -154,7 +154,8 @@ service cloud.firestore {
     }
 
     match /internalExamQuestions/{questionId} {
-      allow read: if request.auth != null;
+      // Internal runner remains disabled until trusted student identity is available.
+      allow read: if isAdmin();
       allow create, update, delete: if isAdmin();
     }
     match /internalQuestionSecrets/{questionId} {
