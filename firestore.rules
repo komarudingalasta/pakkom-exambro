@@ -33,10 +33,7 @@ service cloud.firestore {
           && request.resource.data.approved == false
           && request.resource.data.active == false
           && request.resource.data.registrationSource == "self");
-      allow update: if isAdmin()
-        || (request.auth != null
-          && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['passwordHash','password','passwordUpdatedAt','passwordAdminVisible']));
+      allow update: if isAdmin();
       allow delete: if isAdmin();
     }
 
