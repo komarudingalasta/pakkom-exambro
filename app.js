@@ -1042,3 +1042,26 @@ async function saveInternalAnswer(x,qid,value){if(!/^[A-Za-z0-9_-]+$/.test(qid))
  function loadInternalDraft(examId){var raw=localStorage.getItem(internalDraftKey(examId));if(!raw)return {answers:{},index:0};var d=JSON.parse(raw);if(!d||!d.answers||typeof d.answers!=='object'||Array.isArray(d.answers))throw Error('Draft lokal rusak');return d}
  function saveInternalDraft(examId,answers,index){var d={answers:answers,index:index,updatedAt:Date.now()};localStorage.setItem(internalDraftKey(examId),JSON.stringify(d));return d}
  function clearInternalDraft(examId){localStorage.removeItem(internalDraftKey(examId))}
+
+async function renderInternalRunner(x){
+ var session=state.student,uid=auth.currentUser.uid;
+ try{
+ var snap=await db.collection('internalExamQuestions').where('examId','==',x.id).get({source:'server'});
+ if(state.currentExam!==x||state.student!==session||auth.currentUser?.uid!==uid)return;
+ var qs=snap.docs.map(d=>Object.assign({},d.data(),{id:d.id})).sort((a,b)=>a.order-b.order);
+ if(!qs.length||qs.length!==x.questionCount)throw Error('Paket soal tidak lengkap');
+ var d=loadInternalDraft(x.id),answers=d.answers,i=Math.max(0,Math.min(qs.length-1,Number(d.index)||0));
+ function draw(){
+ if(state.currentExam!==x||examLockBusy)return;
+ var q=qs[i];
+ app.innerHTML='<div class="exam-page"><div class="exam-topbar"><b>'+esc(x.name)+'</b><div class="exam-timer"><span>Sisa waktu</span><b id="examCountdown"></b></div></div><div class="wrap"><div class="card"><p>Soal '+(i+1)+' / '+qs.length+'</p><div id="internalQuestion">'+internalQuestionMarkup(q,answers[q.id])+'</div><p id="internalSaveStatus" role="status">Draft lokal</p><div class="row"><button class="btn gray" id="internalPrev" '+(i===0||x.allowBack===false?'disabled':'')+'>Sebelumnya</button><button class="btn" id="internalNext" '+(i===qs.length-1?'disabled':'')+'>Berikutnya</button></div><p class="muted">Mode pengembangan: pengiriman jawaban belum tersedia.</p></div></div></div>';
+ var root=el('internalQuestion');
+ function persist(){try{answers[q.id]=readInternalAnswer(root,q);saveInternalDraft(x.id,answers,i);el('internalSaveStatus').textContent='Draft tersimpan di perangkat';return true}catch(e){el('internalSaveStatus').textContent='Gagal menyimpan draft: '+e.message;return false}}
+ root.oninput=persist;root.onchange=persist;
+ el('internalPrev').onclick=()=>{if(i>0&&x.allowBack!==false&&persist()){i--;draw()}};
+ el('internalNext').onclick=()=>{if(i<qs.length-1&&persist()){i++;draw()}};
+ startExamTimer(x);
+ }
+ draw();if(state.currentExam===x&&el('internalQuestion')){startExamSessionHeartbeat();enableExamGuard()}
+ }catch(e){if(state.currentExam!==x)return;app.innerHTML='<div class="login card"><h2>Soal belum dapat dimuat</h2><p>'+esc(e.message)+'</p><button class="btn block" id="internalRetry">Coba lagi</button></div>';el('internalRetry').onclick=()=>renderInternalRunner(x)}
+}
