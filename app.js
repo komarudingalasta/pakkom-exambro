@@ -1036,3 +1036,9 @@ function readInternalAnswer(root,q){
 function internalDraftRef(x){return db.collection('examAttempts').doc(attemptId(x.id))}
 async function loadInternalDraft(x){var d=await internalDraftRef(x).get({source:'server'});if(!d.exists||d.data().status!=='in_progress'||d.data().createdByAuthUid!==auth.currentUser.uid)throw Error('Sesi ujian tidak valid');return d.data().internalAnswers||{}}
 async function saveInternalAnswer(x,qid,value){if(!/^[A-Za-z0-9_-]+$/.test(qid))throw Error('ID soal tidak valid');if(JSON.stringify(value).length>12000)throw Error('Jawaban terlalu panjang');var ref=internalDraftRef(x);await db.runTransaction(async tx=>{var d=await tx.get(ref);if(!d.exists||d.data().status!=='in_progress'||d.data().createdByAuthUid!==auth.currentUser.uid)throw Error('Sesi ujian terkunci');if(toDate(x.endAt)&&nowMs()>=toDate(x.endAt).getTime())throw Error('Waktu habis');tx.update(ref,{['internalAnswers.'+qid]:value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()})})}
+
+ // V26.3.2: local recovery journal, scoped to authenticated session and attempt.
+ function internalDraftKey(examId){if(!auth.currentUser||!state.student)throw Error('Sesi siswa tidak tersedia');return 'pakkom_internal_v1:'+auth.currentUser.uid+':'+attemptId(examId)}
+ function loadInternalDraft(examId){var raw=localStorage.getItem(internalDraftKey(examId));if(!raw)return {answers:{},index:0};var d=JSON.parse(raw);if(!d||!d.answers||typeof d.answers!=='object'||Array.isArray(d.answers))throw Error('Draft lokal rusak');return d}
+ function saveInternalDraft(examId,answers,index){var d={answers:answers,index:index,updatedAt:Date.now()};localStorage.setItem(internalDraftKey(examId),JSON.stringify(d));return d}
+ function clearInternalDraft(examId){localStorage.removeItem(internalDraftKey(examId))}
