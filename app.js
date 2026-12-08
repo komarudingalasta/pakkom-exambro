@@ -1067,3 +1067,36 @@ async function renderInternalRunner(x){
 }
 
 function internalSubmission(x){if(x.examType!=='internal')return {};var d=loadInternalDraft(x.id),p={internalAnswers:d.answers,internalAnswerVersion:1};if(new TextEncoder().encode(JSON.stringify(p)).length>600000)throw Error('Jawaban terlalu besar');return p}
+
+ // V26.3.5: admin-side grading core; no answer keys sent to student runner.
+ function gradeInternalQuestion(q,k,a){
+ var max=Number(q.points);if(!Number.isFinite(max)||max<=0)throw Error('Bobot tidak valid');
+ if(q.type==='essay')return {points:null,max:max,manual:true};
+ function sameArray(a,b,unordered){if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length)return false;return JSON.stringify(unordered?a.slice().sort((x,y)=>x-y):a)===JSON.stringify(unordered?b.slice().sort((x,y)=>x-y):b)}
+ var ok=false;
+ if(a!==null&&a!==undefined&&a!==''){
+ switch(q.type){
+ case 'multiple_choice':ok=Number.isInteger(a)&&a===k.correctIndex;break;
+ case 'multi_select':ok=sameArray(a,k.correctIndexes,true);break;
+ case 'true_false':ok=(a===0&&String(k.answer)==='true')||(a===1&&String(k.answer)==='false');break;
+ case 'matrix':case 'matching':ok=sameArray(a,k.correctIndexes,false);break;
+ case 'ordering':ok=sameArray(a,k.correctOrder,false);break;
+ case 'numeric':ok=typeof a==='string'&&a.trim()!==''&&Number.isFinite(Number(a))&&Math.abs(Number(a)-Number(k.answer))<=Number(k.tolerance||0);break;
+ case 'short_answer':ok=typeof a==='string'&&a.trim().toLowerCase()===String(k.answer).trim().toLowerCase();break;
+ default:throw Error('Jenis soal tidak didukung');
+ }}
+ return {points:ok?max:0,max:max,manual:false};
+ }
+ async function assessInternalAttempt(examId,id){
+ if(!(await isAdmin()))throw Error('Akses admin diperlukan');
+ var at=await db.collection('examAttempts').doc(id).get({source:'server'});
+ if(!at.exists||at.data().examId!==examId||at.data().status!=='completed')throw Error('Sesi belum selesai atau tidak cocok');
+ var a=at.data();if(a.internalAnswerVersion!==1||!a.internalAnswers)throw Error('Jawaban internal tidak tersedia');
+ var snap=await db.collection('internalExamQuestions').where('examId','==',examId).get({source:'server'});
+ var exam=await db.collection('examPublic').doc(examId).get({source:'server'});
+ if(!exam.exists||!snap.size||snap.size!==exam.data().questionCount)throw Error('Paket soal tidak lengkap');
+ var rows=await Promise.all(snap.docs.map(async d=>{var k=await db.collection('internalQuestionSecrets').doc(d.id).get({source:'server'});if(!k.exists||k.data().examId!==examId)throw Error('Kunci soal tidak lengkap');var q=d.data();return Object.assign({id:d.id,order:q.order,type:q.type,answer:a.internalAnswers[d.id]??null},gradeInternalQuestion(q,k.data(),a.internalAnswers[d.id]))}));
+ rows.sort((a,b)=>a.order-b.order);
+ var max=rows.reduce((n,r)=>n+r.max,0),earned=rows.reduce((n,r)=>n+(r.points||0),0),pending=rows.filter(r=>r.manual).length;
+ return {rows:rows,max:max,earned:earned,pending:pending,score:pending?null:100*earned/max};
+ }
