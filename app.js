@@ -176,8 +176,21 @@ function renderHome(note){
 }
 var unifiedLoginBusy=false;
 async function doUnifiedLogin(){if(unifiedLoginBusy)return;unifiedLoginBusy=true;var btn=el('unifiedLogin');if(btn)btn.disabled=true;try{await performUnifiedLogin();}finally{unifiedLoginBusy=false;if(btn)btn.disabled=false;}}
+async function verifiedStudentLogin(nis,password){
+ var email='student-'+Array.from(new TextEncoder().encode(nis)).map(b=>b.toString(16).padStart(2,'0')).join('')+'@students.pakkom.invalid';
+ var credential=await auth.signInWithEmailAndPassword(email,password);
+ try{
+ var identity=await db.collection('studentIdentities').doc(credential.user.uid).get({source:'server'});
+ if(!identity.exists||identity.data().active!==true)throw Error('Identitas belum diaktifkan admin');
+ var d=await db.collection('students').doc(identity.data().studentId).get({source:'server'}),x=d.data();
+ if(!d.exists||String(x.nis)!==nis||x.active!==true||x.approved!==true)throw Error('Identitas siswa tidak cocok');
+ var cls=await db.collection('classes').doc(x.classId).get({source:'server'});
+ if(!cls.exists||cls.data().active===false)throw Error('Kelas tidak aktif');
+ clearSession();state.classId=x.classId;state.student=Object.assign({id:d.id},x);saveSession();await studentDashboard();
+ }catch(e){await auth.signOut();clearSession();throw e}
+}
 async function performUnifiedLogin(){
- var account=el('unifiedAccount').value.trim(),p=el('unifiedPass').value;if(!account||!p){msg('unifiedMsg','Akun dan password wajib diisi.');return;}msg('unifiedMsg','Memeriksa akun…','info');
+ var account=el('unifiedAccount').value.trim(),p=el('unifiedPass').value;if(!account||!p){msg('unifiedMsg','Akun dan password wajib diisi.');return;}msg('unifiedMsg','Memeriksa akun…','info');if(account.startsWith('!')&&account.length>1){try{await verifiedStudentLogin(account.slice(1),p)}catch(e){msg('unifiedMsg','Login akun ujian terverifikasi gagal. Hubungi admin.')}return;}
  if(account.indexOf('@')>=0){try{if(auth.currentUser)await auth.signOut();await auth.signInWithEmailAndPassword(account,p);if(!(await isAdmin())){await auth.signOut();await ensureAnon();msg('unifiedMsg','Akun admin tidak aktif atau tidak memiliki akses.');return;}await loadBranding();admin();}catch(e){try{await ensureAnon();}catch(_){}msg('unifiedMsg','Login admin gagal. Periksa email dan password.');}return;}
  try{await ensureAnon();var q=await db.collection('students').where('nis','==',account).limit(2).get({source:'server'});if(q.size>1){msg('unifiedMsg','NIS terdaftar lebih dari sekali. Hubungi admin untuk memperbaiki data.');return;}if(q.empty){msg('unifiedMsg','NIS tidak ditemukan.');return;}var d=q.docs[0],x=d.data();if(x.approved!==true){msg('unifiedMsg','Pendaftaran masih menunggu persetujuan admin.','info');return;}if(x.active!==true){msg('unifiedMsg','Akun siswa sedang tidak aktif.');return;}var ok=x.passwordHash?(await sha256(p))===String(x.passwordHash):String(x.password||'')===String(p);if(!ok){msg('unifiedMsg','Password siswa salah.');return;}var cid=String(x.classId||'');if(!cid)return msg('unifiedMsg','Kelas siswa belum ditentukan. Hubungi admin.');var cls=await db.collection('classes').doc(cid).get({source:'server'});if(!cls.exists||cls.data().active===false)return msg('unifiedMsg','Kelas belum terdaftar atau tidak aktif. Hubungi admin.');clearSession();state.classId=cid;state.student=Object.assign({id:d.id},x);saveSession();await studentDashboard();}catch(e){msg('unifiedMsg','Login siswa gagal: '+(e.code||e.message));}
 }
@@ -319,7 +332,7 @@ async function finishCurrentExam(){
  examLockBusy=true;disableExamGuard();var b=el('finishExam');b.disabled=true;b.textContent='Menyimpan…';
  try{var ref=db.collection('examAttempts').doc(attemptId(x.id));await db.runTransaction(async tx=>{var at=await tx.get(ref);if(!at.exists)throw Error('Sesi ujian tidak ditemukan');if(at.data().status==='completed')return;if(at.data().status!=='in_progress')throw Error('Status sesi tidak valid');tx.update(ref,Object.assign({status:'completed',completedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()},internalSubmission(x)))});stopExamTimer();stopExamSessionHeartbeat();saveActiveExam('');clearExamWarningCount(x.id);state.currentExam=null;await pakkomAlert('Status ujian sudah selesai dan terkunci.');await studentDashboard()}catch(e){if(state.currentExam===x){enableExamGuard();b.disabled=false;b.textContent='Sudah Selesai Mengerjakan';}await pakkomAlert('Status selesai gagal disimpan: '+(e.code||e.message))}finally{examLockBusy=false;if(state.currentExam===x&&toDate(x.endAt)&&nowMs()>=toDate(x.endAt).getTime())closeExpiredExam(x)}
 }
-function studentLogout(){disableExamGuard();stopExamTimer();stopExamSessionHeartbeat();clearSession();home();}
+async function studentLogout(){disableExamGuard();stopExamTimer();stopExamSessionHeartbeat();clearSession();if(auth.currentUser&&!auth.currentUser.isAnonymous)await auth.signOut();home();}
 
 function adminLogin(){app.innerHTML='<div class="login card"><h1>Login Admin</h1><label>Email</label><input id="aemail" class="input" type="email"><label>Password</label><input id="apass" class="input" type="password"><button class="btn block" id="doAdmin">Masuk</button><button class="btn gray block" id="bkAdmin" style="margin-top:8px">Kembali</button><div id="adminMsg"></div></div>';el('doAdmin').onclick=doAdminLogin;el('bkAdmin').onclick=home;}
 async function doAdminLogin(){var email=el('aemail').value.trim(),p=el('apass').value;if(!email||!p){msg('adminMsg','Email dan password wajib.');return;}msg('adminMsg','Memeriksa admin…','info');try{if(auth.currentUser)await auth.signOut();await auth.signInWithEmailAndPassword(email,p);if(!(await isAdmin())){await auth.signOut();await ensureAnon();msg('adminMsg','Akun ini bukan admin aktif.');return;}admin();}catch(e){try{await ensureAnon();}catch(_){}msg('adminMsg','Login admin gagal: '+(e.code||e.message));}}
