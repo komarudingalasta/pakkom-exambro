@@ -325,7 +325,7 @@ async function doAdminLogin(){var email=el('aemail').value.trim(),p=el('apass').
 async function admin(){
  if(!(await isAdmin())){adminLogin();return;}
  await loadBranding();
- var counts={classes:0,students:0,exams:0},examList=[],attempts=[];
+ var counts={classes:0,students:0,exams:0},examList=[],attempts=[],dashboardError=false;
  try{
   var r=await Promise.all([
    db.collection('classes').get(),
@@ -336,7 +336,7 @@ async function admin(){
   counts={classes:r[0].size,students:r[1].size,exams:r[2].size};
   examList=sortExamsBySchedule(r[2].docs.map(function(d){return Object.assign({id:d.id},d.data());}));
   attempts=r[3].docs.map(function(d){return Object.assign({id:d.id},d.data());});
- }catch(e){console.warn(e);}
+ }catch(e){console.warn(e);dashboardError=true;}
  var upcoming=examList.filter(function(x){
    if(x.archived===true||x.active===false)return false;
    var en=toDate(x.endAt);
@@ -345,19 +345,20 @@ async function admin(){
  var violations=attempts.filter(function(a){return a.completionReason==='left_exam_twice'||a.autoCompleted===true;}).length;
  var upcomingHtml=upcoming.length?upcoming.map(function(x,i){
    var dt=toDate(x.startAt),day=dt?String(dt.getDate()).padStart(2,'0'):'--',mon=dt?dt.toLocaleDateString('id-ID',{month:'short'}).replace('.','').toUpperCase():'';
-   var cls=['blue','green','purple','orange'][i%4];
+   var cls='';
    return '<button class="dash-exam-row" data-exam-open="1"><span class="dash-date '+cls+'"><b>'+esc(day)+'</b><small>'+esc(mon)+'</small></span><span class="dash-exam-copy"><b>'+esc(x.name||'Ujian')+' • '+esc(x.subject||'')+'</b><small>'+esc(dt?dt.toLocaleDateString('id-ID',{weekday:'short',day:'numeric',month:'short',year:'numeric'}):'Jadwal belum diatur')+' · '+esc(timeOnly(x.startAt))+'–'+esc((dateKey(x.startAt)!==dateKey(x.endAt)?dateInfo(x.endAt).short+' ':'')+timeOnly(x.endAt))+'</small></span><span class="dash-chevron">›</span></button>';
  }).join(''):'<div class="empty compact">Belum ada jadwal ujian.</div>';
 
- var body=`<main class="wrap v21-dashboard"><h1>Beranda</h1><p class="muted">Ringkasan pengelolaan sekolah</p><div class="v21-stats">${[['Siswa',counts.students,'students'],['Kelas',counts.classes,'classes'],['Ujian aktif',examList.filter(x=>x.active!==false&&!x.archived&&toDate(x.startAt)&&toDate(x.endAt)&&toDate(x.startAt).getTime()<=nowMs()&&toDate(x.endAt).getTime()>=nowMs()).length,'exam'],['Pelanggaran',violations,'monitor']].map(x=>`<div class="v21-stat">${uiIcon(x[2])}<strong>${x[1]}</strong><span>${x[0]}</span></div>`).join('')}</div><h2>Akses cepat</h2><div class="v21-links" id="v21Quick"></div><section class="card"><h2>Jadwal ujian</h2>${upcomingHtml}</section></main>`;
+ var body=`<main class="wrap v21-dashboard"><h1>Beranda</h1><p class="muted">Ringkasan pengelolaan sekolah</p>${dashboardError?'<section class="card" role="alert">Data ringkasan gagal dimuat. <button class="btn gray small" id="dashRetry">Muat ulang</button></section>':''}<div class="v21-stats">${[['Siswa',counts.students,'students'],['Kelas',counts.classes,'classes'],['Ujian aktif',examList.filter(x=>x.active!==false&&!x.archived&&toDate(x.startAt)&&toDate(x.endAt)&&toDate(x.startAt).getTime()<=nowMs()&&toDate(x.endAt).getTime()>=nowMs()).length,'exam'],['Pelanggaran',violations,'monitor']].map(x=>`<div class="v21-stat">${uiIcon(x[2])}<strong>${dashboardError?'—':x[1]}</strong><span>${x[0]}</span></div>`).join('')}</div><h2>Akses cepat</h2><div class="v21-links" id="v21Quick"></div><section class="card"><h2>Jadwal ujian</h2>${dashboardError?'<p class="muted">Jadwal belum dapat dimuat.</p>':upcomingHtml}</section></main>`;
  top(brandName()+' — Admin',body,adminLogout,'Keluar');
- v21Links(el('v21Quick'),[['Buat ujian','exam',async()=>{await examsAdmin();if(el('toggleExamForm'))el('toggleExamForm').click()}],['Buat perekapan','result',()=>recapEdit(null)],['Pantau ujian','monitor',examControlCenter],['Input penilaian','exam',recapAdmin]]);
+ if(el('dashRetry'))el('dashRetry').onclick=admin;
+ v21Links(el('v21Quick'),[['Buat ujian internal','exam',()=>location.href='builder.html'],['Kelola ujian','exam',examsAdmin],['Pantau ujian','monitor',examControlCenter],['Nilai ujian','result',scoresAdmin]]);
  app.querySelectorAll('[data-exam-open]').forEach(b=>b.onclick=examsAdmin);
  v21Nav('home');
 }
-function v21Links(node,items){node.innerHTML=items.map(x=>`<button class="v21-link">${uiIcon(x[1])}<span>${esc(x[0])}</span><span aria-hidden="true">›</span></button>`).join('');Array.from(node.children).forEach((b,i)=>b.onclick=items[i][2]);}
+function v21Links(node,items){node.innerHTML=items.map(x=>`<button type="button" class="v21-link">${uiIcon(x[1])}<span>${esc(x[0])}${x[3]?`<small class="v25-link-desc">${esc(x[3])}</small>`:''}</span><span aria-hidden="true">›</span></button>`).join('');Array.from(node.children).forEach((b,i)=>b.onclick=items[i][2]);}
 function v21Nav(active){const items=[['home','Beranda','calendar',admin],['exam','Ujian','exam',()=>v21Hub('exam')],['grade','Penilaian','monitor',()=>v21Hub('grade')],['student','Siswa','students',()=>v21Hub('student')],['more','Lainnya','settings',()=>v21Hub('more')]];const nav=document.createElement('nav');nav.className='v21-nav';nav.setAttribute('aria-label','Navigasi admin');nav.innerHTML=items.map(x=>`<button class="${x[0]===active?'active':''}" ${x[0]===active?'aria-current="page"':''}>${uiIcon(x[2])}<span>${x[1]}</span></button>`).join('');app.appendChild(nav);Array.from(nav.children).forEach((b,i)=>b.onclick=items[i][3]);}
-async function v21Hub(key){if(!(await isAdmin()))return adminLogin();const groups={exam:['Ujian',[['Kelola ujian','exam',examsAdmin],['Buat ujian internal','exam',()=>location.href='builder.html'],['Bank soal','result',questionBankAdmin],['Monitoring ujian','monitor',examControlCenter],['Hasil pengerjaan','result',examResultsAdmin]]],grade:['Penilaian',[['Nilai ujian','exam',scoresAdmin],['Rekap tugas & catatan','result',recapAdmin],['Teacher Workspace','result',twHome]]],student:['Siswa',[['Kelola siswa & import','students',studentsAdmin],['Kelola kelas','classes',classesAdmin]]],more:['Lainnya',[['Identitas sekolah','settings',brandingAdmin],['Keluar','settings',adminLogout]]]};const g=groups[key];top(g[0],`<main class="wrap"><h1>${g[0]}</h1><div class="v21-links" id="v21HubLinks"></div></main>`,admin,'Beranda');v21Links(el('v21HubLinks'),g[1]);v21Nav(key);}
+async function v21Hub(key){if(!(await isAdmin()))return adminLogin();const groups={exam:['Ujian',[['Kelola ujian','exam',examsAdmin,'Jadwal, paket dan ujian eksternal'],['Exam Studio','exam',()=>location.href='builder.html','Susun soal ujian internal'],['Bank soal','result',questionBankAdmin,'Kelola koleksi soal'],['Monitoring ujian','monitor',examControlCenter,'Pantau status peserta'],['Hasil pengerjaan','result',examResultsAdmin,'Riwayat dan status ujian']]],grade:['Penilaian',[['Nilai ujian','exam',scoresAdmin,'Input dan publikasi nilai'],['Rekap tugas & catatan','result',recapAdmin,'Penilaian tugas dan catatan'],['Teacher Workspace','result',twHome,'Kehadiran dan buku nilai']]],student:['Siswa',[['Kelola siswa & import','students',studentsAdmin],['Kelola kelas','classes',classesAdmin]]],more:['Lainnya',[['Identitas sekolah','settings',brandingAdmin],['Keluar','settings',adminLogout]]]};const g=groups[key];top(g[0],`<main class="wrap"><h1>${g[0]}</h1><div class="v21-links" id="v21HubLinks"></div></main>`,admin,'Beranda');v21Links(el('v21HubLinks'),g[1]);v21Nav(key);}
 // V20.2: admin-only assignment and notebook records.
 async function recapAdmin(){
  if(!(await isAdmin()))return adminLogin();
