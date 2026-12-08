@@ -144,6 +144,11 @@ service cloud.firestore {
       allow read, create, update, delete: if isAdmin();
     }
 
+    // V26 — paket soal dan kunci hanya untuk admin.
+    match /questionPackages/{packageId} {
+      allow read, write: if isAdmin();
+    }
+
     match /taskRecaps/{recapId} {
       allow read, create, update, delete: if isAdmin();
     }
