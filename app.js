@@ -169,7 +169,7 @@ async function home(){
 }
 function renderHome(note){
  var logo=branding.logoDataUrl?'<div class="home-brand-logo uploaded"><img src="'+esc(branding.logoDataUrl)+'" alt="Logo"></div>':'<div class="home-brand-logo">P</div>';
- app.innerHTML='<main class="home-page simple-home"><section class="simple-login-shell"><div class="simple-brand">'+logo+'<div><h1>'+esc(brandName())+'</h1>'+(branding.schoolName?'<p>'+esc(branding.schoolName)+'</p>':'')+'</div></div><div class="card simple-login-card"><h2>Masuk</h2><p class="muted">Gunakan NIS siswa atau email admin.</p>'+(note?'<div class="notice">'+esc(note)+'</div>':'')+'<label>NIS / Email Admin</label><input id="unifiedAccount" class="input" autocomplete="username" placeholder="NIS atau email"><label>Password</label><input id="unifiedPass" class="input" type="password" autocomplete="current-password" placeholder="Password"><button class="btn block" id="unifiedLogin">Masuk</button><button class="btn gray block" id="newStudent" style="margin-top:8px">Daftar Siswa Baru</button><div id="unifiedMsg"></div></div><div class="home-version">PakKom Exambro V23.5</div></section></main>';
+ app.innerHTML='<main class="home-page simple-home"><section class="simple-login-shell"><div class="simple-brand">'+logo+'<div><h1>'+esc(brandName())+'</h1>'+(branding.schoolName?'<p>'+esc(branding.schoolName)+'</p>':'')+'</div></div><div class="card simple-login-card"><h2>Masuk</h2><p class="muted">Gunakan NIS siswa atau email admin.</p>'+(note?'<div class="notice">'+esc(note)+'</div>':'')+'<label>NIS / Email Admin</label><input id="unifiedAccount" class="input" autocomplete="username" placeholder="NIS atau email"><label>Password</label><input id="unifiedPass" class="input" type="password" autocomplete="current-password" placeholder="Password"><button class="btn block" id="unifiedLogin">Masuk</button><button class="btn gray block" id="newStudent" style="margin-top:8px">Daftar Siswa Baru</button><div id="unifiedMsg"></div></div><div class="home-version">PakKom Exambro V23.6</div></section></main>';
  el('unifiedLogin').onclick=doUnifiedLogin;el('newStudent').onclick=classGate;el('unifiedPass').onkeydown=function(e){if(e.key==='Enter')doUnifiedLogin();};
 }
 async function doUnifiedLogin(){
@@ -299,9 +299,9 @@ function embedUrl(url){var u=String(url||'');if(/docs\.google\.com\/forms/i.test
 async function launchExam(x){
  if(x.examType==='internal'||!https(x.url)){await pakkomAlert('Ujian ini belum dapat dikerjakan. Hubungi guru untuk memeriksa jenis ujian dan tautannya.');return studentDashboard();}
  if((toDate(x.startAt)&&nowMs()<toDate(x.startAt).getTime())||(toDate(x.endAt)&&nowMs()>=toDate(x.endAt).getTime())){await pakkomAlert('Ujian berada di luar periode akses.');return studentDashboard();}
- var ref=db.collection('examAttempts').doc(attemptId(x.id)),at=await getAttempt(x.id);if(at&&at.status==='completed'){await pakkomAlert('Ujian ini sudah selesai dikerjakan dan tidak dapat dibuka kembali.');return studentDashboard();}
+ var ref=db.collection('examAttempts').doc(attemptId(x.id)),at;try{var snap=await ref.get({source:'server'});at=snap.exists?snap.data():null;}catch(e){msg('prepMsg','Status ujian tidak dapat diperiksa. Coba lagi saat online.');return;}if(at&&at.status==='completed'){await pakkomAlert('Ujian ini sudah selesai dikerjakan dan tidak dapat dibuka kembali.');return studentDashboard();}
  var b=el('beginExam');if(b){b.disabled=true;b.textContent='Membuka ujian…';}
- if(!at){try{await ref.set({examId:x.id,studentId:state.student.id,nis:state.student.nis,classId:state.classId,status:'in_progress',createdByAuthUid:auth.currentUser.uid,startedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(e){if(b){b.disabled=false;b.textContent='Mulai Ujian Sekarang';}msg('prepMsg','Ujian belum dapat dimulai: '+(e.code||e.message));return;}}
+ if(!at){try{await db.runTransaction(async function(tx){var existing=await tx.get(ref);if(existing.exists){if(existing.data().status!=='in_progress')throw Error('Ujian sudah selesai.');return;}tx.set(ref,{examId:x.id,studentId:state.student.id,nis:state.student.nis,classId:state.classId,status:'in_progress',createdByAuthUid:auth.currentUser.uid,startedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});});}catch(e){if(b){b.disabled=false;b.textContent='Mulai Ujian Sekarang';}msg('prepMsg','Ujian belum dapat dimulai: '+(e.code||e.message));return;}}
  saveActiveExam(x.id);resumeExam(x);
 }
 function resumeExam(x){
@@ -974,7 +974,7 @@ function twExport(c,docs){const wb=XLSX.utils.book_new();for(const kind of ['mee
 const twBookOriginal=twBook, twEntryOriginal=twEntry;
 twBook=async function(id){
  await twBookOriginal(id);
- const host=app.querySelector('main.tw'); if(!host||!host.querySelector('[data-twc]'))return;
+ const host=app.querySelector('main.tw'); if(!host||!host.querySelector('.v21-links'))return;
  const btn=document.createElement('button');btn.className='btn outline';btn.textContent='Edit buku & kelas';host.insertBefore(btn,host.querySelector('.v21-links'));
  btn.onclick=async()=>{try{
  const ref=twCol().doc(id), snap=await ref.get(), book=snap.data(), classes=(await db.collection('classes').get()).docs;
@@ -988,7 +988,7 @@ twEntry=async function(id,c,r){
  const actions=document.createElement('div');actions.className='tw-actions';
  const edit=document.createElement('button');edit.className='btn outline';edit.textContent='Edit pengaturan';
  const del=document.createElement('button');del.className='btn outline';del.textContent='Hapus';
- actions.append(edit,del);host.insertBefore(actions,host.querySelector('#twCount'));
+ actions.append(edit,del);host.insertBefore(actions,host.querySelector('#twCount')||host.firstChild);
  const ref=twCol().doc(id).collection('records').doc(r.id);
  async function confirmDiscard(){return await pakkomConfirm('Lanjut? Perubahan nilai yang belum disimpan akan dibuang.');}
  edit.onclick=async()=>{try{if(!await confirmDiscard())return;const snap=await ref.get();if(!snap.exists)return twClass(id,c);const old=snap.data(),meeting=old.kind==='meeting',cat=old.type==='category';
