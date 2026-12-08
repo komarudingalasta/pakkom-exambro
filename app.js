@@ -1030,3 +1030,9 @@ function readInternalAnswer(root,q){
  if(['matrix','matching','ordering'].includes(q.type))return Array.from(root.querySelectorAll('.internalPart'),c=>c.value===''?null:Number(c.value));
  var t=root.querySelector('.internalText');return t?t.value:null;
 }
+
+
+// V26.3.2 — draft persistence for internal runner; not enabled until rules are deployed.
+function internalDraftRef(x){return db.collection('examAttempts').doc(attemptId(x.id))}
+async function loadInternalDraft(x){var d=await internalDraftRef(x).get({source:'server'});if(!d.exists||d.data().status!=='in_progress'||d.data().createdByAuthUid!==auth.currentUser.uid)throw Error('Sesi ujian tidak valid');return d.data().internalAnswers||{}}
+async function saveInternalAnswer(x,qid,value){if(!/^[A-Za-z0-9_-]+$/.test(qid))throw Error('ID soal tidak valid');if(JSON.stringify(value).length>12000)throw Error('Jawaban terlalu panjang');var ref=internalDraftRef(x);await db.runTransaction(async tx=>{var d=await tx.get(ref);if(!d.exists||d.data().status!=='in_progress'||d.data().createdByAuthUid!==auth.currentUser.uid)throw Error('Sesi ujian terkunci');if(toDate(x.endAt)&&nowMs()>=toDate(x.endAt).getTime())throw Error('Waktu habis');tx.update(ref,{['internalAnswers.'+qid]:value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()})})}
