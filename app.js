@@ -171,7 +171,7 @@ async function home(){
 }
 function renderHome(note){
  var logo=branding.logoDataUrl?'<div class="home-brand-logo uploaded"><img src="'+esc(branding.logoDataUrl)+'" alt="Logo"></div>':'<div class="home-brand-logo">P</div>';
- app.innerHTML='<main class="home-page simple-home"><section class="simple-login-shell"><div class="simple-brand">'+logo+'<div><h1>'+esc(brandName())+'</h1>'+(branding.schoolName?'<p>'+esc(branding.schoolName)+'</p>':'')+'</div></div><div class="card simple-login-card"><h2>Masuk</h2><p class="muted">Gunakan NIS siswa atau email admin.</p>'+(note?'<div class="notice">'+esc(note)+'</div>':'')+'<label>NIS / Email Admin</label><input id="unifiedAccount" class="input" autocomplete="username" placeholder="NIS atau email"><label>Password</label><input id="unifiedPass" class="input" type="password" autocomplete="current-password" placeholder="Password"><button class="btn block" id="unifiedLogin">Masuk</button><button class="btn gray block" id="newStudent" style="margin-top:8px">Daftar Siswa Baru</button><div id="unifiedMsg"></div></div><div class="home-version">PakKom Exambro V27.3</div></section></main>';
+ app.innerHTML='<main class="home-page simple-home"><section class="simple-login-shell"><div class="simple-brand">'+logo+'<div><h1>'+esc(brandName())+'</h1>'+(branding.schoolName?'<p>'+esc(branding.schoolName)+'</p>':'')+'</div></div><div class="card simple-login-card"><h2>Masuk</h2><p class="muted">Gunakan NIS siswa atau email admin.</p>'+(note?'<div class="notice">'+esc(note)+'</div>':'')+'<label>NIS / Email Admin</label><input id="unifiedAccount" class="input" autocomplete="username" placeholder="NIS atau email"><label>Password</label><input id="unifiedPass" class="input" type="password" autocomplete="current-password" placeholder="Password"><button class="btn block" id="unifiedLogin">Masuk</button><button class="btn gray block" id="newStudent" style="margin-top:8px">Daftar Siswa Baru</button><div id="unifiedMsg"></div></div><div class="home-version">PakKom Exambro V27.5</div></section></main>';
  el('unifiedLogin').onclick=doUnifiedLogin;el('newStudent').onclick=classGate;el('unifiedPass').onkeydown=function(e){if(e.key==='Enter')doUnifiedLogin();};
 }
 var unifiedLoginBusy=false;
@@ -297,7 +297,14 @@ async function saveStudentPassword(){
 }
 
 async function examPin(id){
- var x=state.exams.find(function(a){return a.id===id;});if(!x)return;var at=await getAttempt(id);
+ var x=state.exams.find(function(a){return a.id===id;});if(!x)return;
+ if(x.examType==='internal'){
+  try{var u=auth.currentUser;if(!u||u.isAnonymous)return pakkomAlert('Akun ujian belum terverifikasi. Hubungi admin untuk aktivasi, lalu keluar dan masuk kembali.');
+  var d=await db.collection('examSecrets').doc(id).get({source:'server'});
+  if(!d.exists||(!d.data().pinHash&&!d.data().pin)){state.currentExam=x;return showExamPreparation(x);}
+  }catch(e){return pakkomAlert('Pemeriksaan ujian gagal: '+(e.code||e.message));}
+ }
+ var at=x.examType==='internal'?null:await getAttempt(id);
  if(at&&at.status==='completed'){await pakkomAlert('Ujian ini sudah selesai dikerjakan dan tidak dapat dibuka kembali.');studentDashboard();return;}
  if(at&&at.status==='in_progress'){state.currentExam=x;saveActiveExam(x.id);resumeExam(x);return;}
  state.currentExam=x;
@@ -307,7 +314,7 @@ async function examPin(id){
 }
 async function verifyPin(){
  var p=el('pin').value.trim();if(!p){msg('pinMsg','PIN wajib diisi.');return;}
- try{var at=await getAttempt(state.currentExam.id);if(at&&at.status==='completed'){msg('pinMsg','Ujian ini sudah selesai dikerjakan dan tidak dapat dibuka kembali.');return;}var d=await db.collection('examSecrets').doc(state.currentExam.id).get();if(!d.exists){msg('pinMsg','PIN ujian belum disetel.');return;}var x=d.data(),ok=x.pinHash?(await sha256(p))===String(x.pinHash):String(x.pin||'')===String(p);if(!ok){msg('pinMsg','PIN salah.');return;}showExamPreparation(state.currentExam);}catch(e){msg('pinMsg','PIN tidak dapat diperiksa: '+(e.code||e.message));}
+ try{var at=state.currentExam.examType==='internal'?null:await getAttempt(state.currentExam.id);if(at&&at.status==='completed'){msg('pinMsg','Ujian ini sudah selesai dikerjakan dan tidak dapat dibuka kembali.');return;}var d=await db.collection('examSecrets').doc(state.currentExam.id).get();if(!d.exists){msg('pinMsg','PIN ujian belum disetel.');return;}var x=d.data(),ok=x.pinHash?(await sha256(p))===String(x.pinHash):String(x.pin||'')===String(p);if(!ok){msg('pinMsg','PIN salah.');return;}showExamPreparation(state.currentExam);}catch(e){msg('pinMsg','PIN tidak dapat diperiksa: '+(e.code||e.message));}
 }
 function showExamPreparation(x){
  var info=dateInfo(x.startAt),classes=(x.allowedClasses||[]).join(', ')||'Semua kelas';
@@ -1017,10 +1024,6 @@ twEntry=async function(id,c,r){
  }catch(e){twError(e)}};
  del.onclick=async()=>{try{if(!await pakkomConfirm('Hapus '+r.title+' beserta seluruh nilai atau kehadirannya? Tindakan tidak dapat dibatalkan.'))return;del.disabled=true;await ref.delete();await twClass(id,c);}catch(e){del.disabled=false;twError(e)}};
 };
-})();
-
-
-
 // V26.3.1: reusable internal question renderer (not activated in student portal).
 function internalQuestionMarkup(q,a){
  var h='<h3>'+esc(q.question)+'</h3>';
@@ -1171,3 +1174,5 @@ async function openVerifiedInternalExam(x){
  draw();
  }catch(e){await pakkomAlert('Ujian belum dapat dibuka: '+e.message)}
 }
+
+})();
