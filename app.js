@@ -301,7 +301,7 @@ function showExamPreparation(x){
 }
 function embedUrl(url){var u=String(url||'');if(/docs\.google\.com\/forms/i.test(u)){if(u.indexOf('embedded=true')<0)u+=(u.indexOf('?')>=0?'&':'?')+'embedded=true';}return u;}
 async function launchExam(x){
- if(x.examType==='internal'||!https(x.url)){await pakkomAlert('Ujian ini belum dapat dikerjakan. Hubungi guru untuk memeriksa jenis ujian dan tautannya.');return studentDashboard();}
+ if(x.examType==='internal'){await pakkomAlert('Ujian internal belum dibuka untuk pengerjaan siswa. Hubungi admin untuk aktivasi akses aman.');return studentDashboard();}if(!https(x.url)){await pakkomAlert('Link ujian eksternal tidak valid.');return studentDashboard();}
  if((toDate(x.startAt)&&nowMs()<toDate(x.startAt).getTime())||(toDate(x.endAt)&&nowMs()>=toDate(x.endAt).getTime())){await pakkomAlert('Ujian berada di luar periode akses.');return studentDashboard();}
  var ref=db.collection('examAttempts').doc(attemptId(x.id)),at;try{var snap=await ref.get({source:'server'});at=snap.exists?snap.data():null;}catch(e){msg('prepMsg','Status ujian tidak dapat diperiksa. Coba lagi saat online.');return;}if(at&&at.status==='completed'){await pakkomAlert('Ujian ini sudah selesai dikerjakan dan tidak dapat dibuka kembali.');return studentDashboard();}
  var b=el('beginExam');if(b){b.disabled=true;b.textContent='Membuka ujian…';}
