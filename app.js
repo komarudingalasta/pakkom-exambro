@@ -1034,12 +1034,12 @@ function readInternalAnswer(root,q){
 
 // V26.3.2 — draft persistence for internal runner; not enabled until rules are deployed.
 function internalDraftRef(x){return db.collection('examAttempts').doc(attemptId(x.id))}
-async function loadInternalDraft(x){var d=await internalDraftRef(x).get({source:'server'});if(!d.exists||d.data().status!=='in_progress'||d.data().createdByAuthUid!==auth.currentUser.uid)throw Error('Sesi ujian tidak valid');return d.data().internalAnswers||{}}
+async function loadInternalServerDraft(x){var d=await internalDraftRef(x).get({source:'server'});if(!d.exists||d.data().status!=='in_progress'||d.data().createdByAuthUid!==auth.currentUser.uid)throw Error('Sesi ujian tidak valid');return d.data().internalAnswers||{}}
 async function saveInternalAnswer(x,qid,value){if(!/^[A-Za-z0-9_-]+$/.test(qid))throw Error('ID soal tidak valid');if(JSON.stringify(value).length>12000)throw Error('Jawaban terlalu panjang');var ref=internalDraftRef(x);await db.runTransaction(async tx=>{var d=await tx.get(ref);if(!d.exists||d.data().status!=='in_progress'||d.data().createdByAuthUid!==auth.currentUser.uid)throw Error('Sesi ujian terkunci');if(toDate(x.endAt)&&nowMs()>=toDate(x.endAt).getTime())throw Error('Waktu habis');tx.update(ref,{['internalAnswers.'+qid]:value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()})})}
 
  // V26.3.2: local recovery journal, scoped to authenticated session and attempt.
  function internalDraftKey(examId){if(!auth.currentUser||!state.student)throw Error('Sesi siswa tidak tersedia');return 'pakkom_internal_v1:'+auth.currentUser.uid+':'+attemptId(examId)}
- function loadInternalDraft(examId){var raw=localStorage.getItem(internalDraftKey(examId));if(!raw)return {answers:{},index:0};var d=JSON.parse(raw);if(!d||!d.answers||typeof d.answers!=='object'||Array.isArray(d.answers))throw Error('Draft lokal rusak');return d}
+ function loadInternalLocalDraft(examId){var raw=localStorage.getItem(internalDraftKey(examId));if(!raw)return {answers:{},index:0};var d=JSON.parse(raw);if(!d||!d.answers||typeof d.answers!=='object'||Array.isArray(d.answers))throw Error('Draft lokal rusak');return d}
  function saveInternalDraft(examId,answers,index){var d={answers:answers,index:index,updatedAt:Date.now()};localStorage.setItem(internalDraftKey(examId),JSON.stringify(d));return d}
  function clearInternalDraft(examId){localStorage.removeItem(internalDraftKey(examId))}
 
@@ -1050,7 +1050,7 @@ async function renderInternalRunner(x){
  if(state.currentExam!==x||state.student!==session||auth.currentUser?.uid!==uid)return;
  var qs=snap.docs.map(d=>Object.assign({},d.data(),{id:d.id})).sort((a,b)=>a.order-b.order);
  if(!qs.length||qs.length!==x.questionCount)throw Error('Paket soal tidak lengkap');
- var d=loadInternalDraft(x.id),answers=d.answers,i=Math.max(0,Math.min(qs.length-1,Number(d.index)||0));
+ var d=loadInternalLocalDraft(x.id),answers=d.answers,i=Math.max(0,Math.min(qs.length-1,Number(d.index)||0));
  function draw(){
  if(state.currentExam!==x||examLockBusy)return;
  var q=qs[i];
@@ -1058,15 +1058,15 @@ async function renderInternalRunner(x){
  var root=el('internalQuestion');
  function persist(){try{answers[q.id]=readInternalAnswer(root,q);saveInternalDraft(x.id,answers,i);el('internalSaveStatus').textContent='Draft tersimpan di perangkat';return true}catch(e){el('internalSaveStatus').textContent='Gagal menyimpan draft: '+e.message;return false}}
  root.oninput=persist;root.onchange=persist;
- el('internalPrev').onclick=()=>{if(i>0&&x.allowBack!==false&&persist()){i--;draw()}};
- el('internalNext').onclick=()=>{if(i<qs.length-1&&persist()){i++;draw()}};
+ el('internalPrev').onclick=()=>{if(i>0&&x.allowBack!==false&&persist()){i--;saveInternalDraft(x.id,answers,i);draw()}};
+ el('internalNext').onclick=()=>{if(i<qs.length-1&&persist()){i++;saveInternalDraft(x.id,answers,i);draw()}};
  el('finishExam').onclick=()=>{if(persist())finishCurrentExam()};startExamTimer(x);
  }
  draw();if(state.currentExam===x&&el('internalQuestion')){startExamSessionHeartbeat();enableExamGuard()}
  }catch(e){if(state.currentExam!==x)return;app.innerHTML='<div class="login card"><h2>Soal belum dapat dimuat</h2><p>'+esc(e.message)+'</p><button class="btn block" id="internalRetry">Coba lagi</button></div>';el('internalRetry').onclick=()=>renderInternalRunner(x)}
 }
 
-function internalSubmission(x){if(x.examType!=='internal')return {};var d=loadInternalDraft(x.id),p={internalAnswers:d.answers,internalAnswerVersion:1};if(new TextEncoder().encode(JSON.stringify(p)).length>600000)throw Error('Jawaban terlalu besar');return p}
+function internalSubmission(x){if(x.examType!=='internal')return {};var d=loadInternalLocalDraft(x.id),p={internalAnswers:d.answers,internalAnswerVersion:1};if(new TextEncoder().encode(JSON.stringify(p)).length>600000)throw Error('Jawaban terlalu besar');return p}
 
  // V26.3.5: admin-side grading core; no answer keys sent to student runner.
  function gradeInternalQuestion(q,k,a){
