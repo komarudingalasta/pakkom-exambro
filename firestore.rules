@@ -164,9 +164,50 @@ service cloud.firestore {
       allow read, create, update, delete: if isAdmin();
     }
 
+    function verifiedStudent() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && exists(/databases/$(database)/documents/studentIdentities/$(request.auth.uid))
+        && get(/databases/$(database)/documents/studentIdentities/$(request.auth.uid)).data.active == true;
+    }
+    function verifiedStudentId() {
+      return get(/databases/$(database)/documents/studentIdentities/$(request.auth.uid)).data.studentId;
+    }
+    function internalAccess(examId) {
+      let e = get(/databases/$(database)/documents/examPublic/$(examId)).data;
+      let s = get(/databases/$(database)/documents/students/$(verifiedStudentId())).data;
+      return s.active == true && s.approved == true
+        && e.examType == 'internal' && e.active == true && e.archived == false
+        && s.classId in e.allowedClasses
+        && request.time >= e.startAt && request.time < e.endAt;
+    }
+    match /internalExamSessions/{uid}/attempts/{examId} {
+      allow read: if isAdmin() || (verifiedStudent() && request.auth.uid == uid);
+      allow create: if verifiedStudent() && request.auth.uid == uid
+        && internalAccess(examId)
+        && request.resource.data.keys().hasOnly(['studentId','examId','status','answers','startedAt','updatedAt'])
+        && request.resource.data.studentId == verifiedStudentId()
+        && request.resource.data.examId == examId
+        && request.resource.data.status == 'in_progress'
+        && request.resource.data.answers == {}
+        && request.resource.data.startedAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isAdmin() || (verifiedStudent() && request.auth.uid == uid
+        && resource.data.studentId == verifiedStudentId()
+        && resource.data.status == 'in_progress'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answers','status','updatedAt','completedAt'])
+        && request.resource.data.answers is map
+        && request.resource.data.updatedAt == request.time
+        && ((internalAccess(examId) && request.resource.data.status == 'in_progress'
+          && !('completedAt' in request.resource.data))
+          || (request.resource.data.status == 'completed'
+            && request.resource.data.completedAt == request.time
+            && (internalAccess(examId) || request.resource.data.answers == resource.data.answers))));
+      allow delete: if isAdmin();
+    }
+
     match /internalExamQuestions/{questionId} {
-      // Internal runner remains disabled until trusted student identity is available.
-      allow read: if isAdmin();
+      allow read: if isAdmin() || (verifiedStudent() && internalAccess(resource.data.examId));
       allow create, update, delete: if isAdmin();
     }
     match /internalQuestionSecrets/{questionId} {
