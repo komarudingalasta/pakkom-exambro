@@ -1003,3 +1003,30 @@ twEntry=async function(id,c,r){
 };
 })();
 
+
+
+// V26.3.1: reusable internal question renderer (not activated in student portal).
+function internalQuestionMarkup(q,a){
+ var h='<h3>'+esc(q.question)+'</h3>';
+ if(q.imageUrl&&https(q.imageUrl))h+='<img alt="Gambar soal" style="max-width:100%;height:auto" src="'+esc(q.imageUrl)+'">';
+ var opts=q.options||[], selected=Array.isArray(a)?a:[a];
+ function choice(v,i,m){return '<label class="card" style="display:flex;gap:12px;align-items:center"><input name="internalChoice" type="'+(m?'checkbox':'radio')+'" value="'+i+'" '+(selected.includes(i)?'checked':'')+'> '+esc(v)+'</label>'}
+ function select(values,value){return '<select class="input internalPart"><option value="">Pilih jawaban</option>'+values.map((v,i)=>'<option value="'+i+'" '+(value===i?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select>'}
+ switch(q.type){
+ case 'multiple_choice':case 'multi_select':return h+opts.map((v,i)=>choice(v,i,q.type==='multi_select')).join('');
+ case 'true_false':return h+['Benar','Salah'].map((v,i)=>choice(v,i,false)).join('');
+ case 'matrix':return h+(q.rows||[]).map((v,i)=>'<p>'+esc(v)+'</p>'+select(q.columns||[],selected[i])).join('');
+ case 'matching':return h+(q.left||[]).map((v,i)=>'<p>'+esc(v)+'</p>'+select(q.right||[],selected[i])).join('');
+ case 'ordering':return h+(q.items||[]).map((v,i)=>'<p>Urutan '+(i+1)+'</p>'+select(q.items||[],selected[i])).join('');
+ case 'numeric':return h+'<input class="input internalText" type="number" step="any" value="'+esc(a==null?'':a)+'">';
+ case 'short_answer':return h+'<input class="input internalText" value="'+esc(a==null?'':a)+'">';
+ case 'essay':return h+'<textarea class="input internalText" rows="6">'+esc(a==null?'':a)+'</textarea>';
+ default:throw Error('Jenis soal tidak didukung');
+ }
+}
+function readInternalAnswer(root,q){
+ if(q.type==='multiple_choice'||q.type==='true_false'){var c=root.querySelector('input:checked');return c?Number(c.value):null}
+ if(q.type==='multi_select')return Array.from(root.querySelectorAll('input:checked'),c=>Number(c.value));
+ if(['matrix','matching','ordering'].includes(q.type))return Array.from(root.querySelectorAll('.internalPart'),c=>c.value===''?null:Number(c.value));
+ var t=root.querySelector('.internalText');return t?t.value:null;
+}
