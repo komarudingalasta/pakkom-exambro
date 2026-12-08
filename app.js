@@ -1138,18 +1138,19 @@ async function openVerifiedInternalExam(x){
  var qs=pair[1].docs.map(d=>Object.assign({},d.data(),{id:d.id})).sort((a,b)=>a.order-b.order);
  if(!qs.length||qs.length!==x.questionCount)throw Error('Paket soal tidak lengkap');
  if(auth.currentUser?.uid!==u.uid||state.student!==student)return;
- var answers=pair[0].data().answers||{},i=0,busy=false,ended=false;
+ var answers=pair[0].data().answers||{},i=0,busy=false,ended=false,autoTimer=null;
  state.currentExam=x;
  function draw(){
  if(ended)return;
  var q=qs[i];
- app.innerHTML='<div class="wrap"><div class="card"><h2>'+esc(x.name)+'</h2><p>Soal '+(i+1)+' / '+qs.length+'</p><p id="v27Time"></p><div id="v27Question">'+internalQuestionMarkup(q,answers[q.id])+'</div><p id="v27Status">Jawaban disimpan saat berpindah soal</p><div class="row"><button class="btn gray" id="v27Prev" '+(i===0||x.allowBack===false?'disabled':'')+'>Sebelumnya</button><button class="btn" id="v27Next" '+(i===qs.length-1?'disabled':'')+'>Berikutnya</button></div><button class="btn block" id="v27Finish">Kirim jawaban</button></div></div>';
- async function save(finish,delta){
- if(busy||ended)return;busy=true;
- try{var value=readInternalAnswer(el('v27Question'),q);var next=Object.assign({},answers,{[q.id]:value});if(new TextEncoder().encode(JSON.stringify(next)).length>600000)throw Error('Jawaban terlalu besar');
+ app.innerHTML='<div class="wrap"><div class="card"><h2>'+esc(x.name)+'</h2><p>Soal '+(i+1)+' / '+qs.length+'</p><p id="v27Time"></p><div id="v27Question">'+internalQuestionMarkup(q,answers[q.id])+'</div><p id="v27Status">Jawaban tersimpan di server</p><div class="row"><button class="btn gray" id="v27Prev" '+(i===0||x.allowBack===false?'disabled':'')+'>Sebelumnya</button><button class="btn" id="v27Next" '+(i===qs.length-1?'disabled':'')+'>Berikutnya</button></div><button class="btn block" id="v27Finish">Kirim jawaban</button></div></div>';
+ async function save(finish,delta,automatic=false){
+ if(busy||ended)return;clearTimeout(autoTimer);busy=true;var root=el('v27Question');var controls=Array.from(root.querySelectorAll('input,textarea,select,button')).concat(['v27Prev','v27Next','v27Finish'].map(el));var previous=controls.map(c=>c.disabled);controls.forEach(c=>c.disabled=true);
+ try{var value=readInternalAnswer(root,q);var next=Object.assign({},answers,{[q.id]:value});if(new TextEncoder().encode(JSON.stringify(next)).length>600000)throw Error('Jawaban terlalu besar');
  await db.runTransaction(async tx=>{var d=await tx.get(ref);if(!d.exists||d.data().status!=='in_progress')throw Error('Sesi terkunci');var patch={answers:Object.assign({},d.data().answers,{[q.id]:value}),updatedAt:stamp()};if(finish){patch.status='completed';patch.completedAt=stamp()}tx.update(ref,patch);next=patch.answers});
- answers=next;if(finish){ended=true;clearInterval(timer);state.currentExam=null;await pakkomAlert('Jawaban tersimpan dan ujian selesai.');return studentDashboard()}i+=delta;draw();
- }catch(e){if(el('v27Status'))el('v27Status').textContent='Gagal menyimpan: '+e.message}finally{busy=false}}
+ answers=next;if(finish){ended=true;clearInterval(timer);state.currentExam=null;await pakkomAlert('Jawaban tersimpan dan ujian selesai.');return studentDashboard()}if(automatic){el('v27Status').textContent='Jawaban tersimpan di server';}else{i+=delta;draw();}
+ }catch(e){if(el('v27Status'))el('v27Status').textContent='Gagal menyimpan: '+e.message}finally{busy=false;controls.forEach((c,j)=>c.disabled=previous[j])}}
+ var root=el('v27Question');function scheduleSave(){clearTimeout(autoTimer);el('v27Status').textContent='Menunggu penyimpanan…';autoTimer=setTimeout(()=>save(false,0,true),700)}root.addEventListener('input',scheduleSave);root.addEventListener('change',scheduleSave);
  el('v27Prev').onclick=()=>save(false,-1);el('v27Next').onclick=()=>save(false,1);el('v27Finish').onclick=async()=>{if(await pakkomConfirm('Kirim dan kunci jawaban?'))save(true,0)};
  }
  var timer=setInterval(async()=>{if(ended||state.currentExam!==x){clearInterval(timer);return}var left=toDate(x.endAt).getTime()-nowMs();if(el('v27Time'))el('v27Time').textContent='Sisa waktu: '+Math.max(0,Math.ceil(left/1000))+' detik';if(left<=0&&!busy){ended=true;clearInterval(timer);try{await ref.update({status:'completed',completedAt:stamp(),updatedAt:stamp()});state.currentExam=null;await pakkomAlert('Waktu habis. Jawaban yang sudah tersimpan dikunci.');studentDashboard()}catch(e){app.innerHTML='<div class="card">Waktu habis. Status belum tersinkron. Muat ulang dan hubungi admin.</div>'}}},1000);
