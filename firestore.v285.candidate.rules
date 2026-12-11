@@ -118,6 +118,7 @@ service cloud.firestore {
         // untuk auto-lock pelanggaran.
         || (
           request.auth != null
+          && resource.data.createdByAuthUid == request.auth.uid
           && resource.data.status == "in_progress"
           && request.resource.data.status == "completed"
           && request.resource.data.studentId == resource.data.studentId
