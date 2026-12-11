@@ -1,0 +1,240 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider != "anonymous"
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == "admin"
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
+    }
+
+    match /admins/{uid} {
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow write: if false;
+    }
+
+    // Trusted identity mapping: provisioned exclusively by an administrator.
+    match /studentIdentities/{uid} {
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['studentId','active'])
+        && request.resource.data.studentId is string
+        && request.resource.data.active is bool
+        && exists(/databases/$(database)/documents/students/$(request.resource.data.studentId));
+      allow delete: if isAdmin();
+    }
+
+    match /students/{studentId} {
+      allow read: if request.auth != null;
+      allow create: if isAdmin()
+        || (request.auth != null
+          && request.resource.data.approved == false
+          && request.resource.data.active == false
+          && request.resource.data.registrationSource == "self");
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    match /studentCredentials/{studentId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+
+    match /classes/{classId} {
+      allow read: if request.auth != null;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /classCredentials/{classId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+
+    match /examPublic/{examId} {
+      allow read: if request.auth != null;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /examSecrets/{examId} {
+      allow read: if request.auth != null;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /settings/{settingId} {
+      allow read: if request.auth != null;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /timeSync/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['serverAt'])
+        && request.resource.data.serverAt == request.time;
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /examAttempts/{attemptId} {
+      allow read: if request.auth != null;
+
+      allow create: if request.auth != null
+        && request.resource.data.studentId is string
+        && request.resource.data.examId is string
+        && request.resource.data.createdByAuthUid == request.auth.uid
+        && (
+          request.resource.data.status == "in_progress"
+          || request.resource.data.status == "completed"
+        );
+
+      allow update: if isAdmin()
+
+        // Update normal ketika ujian masih berlangsung.
+        || (
+          request.auth != null
+          && resource.data.createdByAuthUid == request.auth.uid
+          && request.resource.data.studentId == resource.data.studentId
+          && request.resource.data.examId == resource.data.examId
+          && request.resource.data.createdByAuthUid == resource.data.createdByAuthUid
+          && resource.data.status == "in_progress"
+          && request.resource.data.status == "in_progress"
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['violationCount','violationLog','updatedAt'])
+        )
+
+        // Selesai normal oleh sesi siswa yang sama.
+        || (
+          request.auth != null
+          && resource.data.createdByAuthUid == request.auth.uid
+          && request.resource.data.studentId == resource.data.studentId
+          && request.resource.data.examId == resource.data.examId
+          && request.resource.data.createdByAuthUid == resource.data.createdByAuthUid
+          && resource.data.status == "in_progress"
+          && request.resource.data.status == "completed"
+        )
+
+        // V18.0.3:
+        // Pelanggaran kedua boleh mengunci attempt meskipun anonymous UID
+        // berubah setelah browser/reload. Perubahan dibatasi ketat hanya
+        // untuk auto-lock pelanggaran.
+        || (
+          request.auth != null
+          && resource.data.createdByAuthUid == request.auth.uid
+          && resource.data.status == "in_progress"
+          && request.resource.data.status == "completed"
+          && request.resource.data.studentId == resource.data.studentId
+          && request.resource.data.examId == resource.data.examId
+          && request.resource.data.autoCompleted == true
+          && request.resource.data.completionReason == "left_exam_twice"
+          && request.resource.data.violationCount >= 1
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly([
+              'status',
+              'completedAt',
+              'updatedAt',
+              'autoCompleted',
+              'completionReason',
+              'violationCount'
+            ])
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // V17: nilai ujian.
+    // Penulisan/publikasi hanya admin.
+    match /examScores/{scoreId} {
+      allow read: if request.auth != null;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // V18 — Bank Soal
+    match /questionBank/{questionId} {
+      // V20: Bank Soal hanya admin.
+      allow read, create, update, delete: if isAdmin();
+    }
+
+    // V26 — paket soal dan kunci hanya untuk admin.
+    match /questionPackages/{packageId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /taskRecaps/{recapId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+
+    function verifiedStudent() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && exists(/databases/$(database)/documents/studentIdentities/$(request.auth.uid))
+        && get(/databases/$(database)/documents/studentIdentities/$(request.auth.uid)).data.active == true;
+    }
+    function verifiedStudentId() {
+      return get(/databases/$(database)/documents/studentIdentities/$(request.auth.uid)).data.studentId;
+    }
+    function internalEligibility(examId) {
+      let e = get(/databases/$(database)/documents/examPublic/$(examId)).data;
+      let s = get(/databases/$(database)/documents/students/$(verifiedStudentId())).data;
+      return s.active == true && s.approved == true
+        && e.examType == 'internal' && e.active == true && e.archived == false
+        && s.classId in e.allowedClasses;
+    }
+    function internalAccess(examId) {
+      let e = get(/databases/$(database)/documents/examPublic/$(examId)).data;
+      return internalEligibility(examId) && request.time >= e.startAt && request.time < e.endAt;
+    }
+    match /internalExamSessions/{uid}/attempts/{examId} {
+      allow read: if isAdmin() || (verifiedStudent() && request.auth.uid == uid);
+      allow create: if verifiedStudent() && request.auth.uid == uid
+        && internalAccess(examId)
+        && request.resource.data.keys().hasOnly(['studentId','examId','status','answers','startedAt','updatedAt'])
+        && request.resource.data.studentId == verifiedStudentId()
+        && request.resource.data.examId == examId
+        && request.resource.data.status == 'in_progress'
+        && request.resource.data.answers == {}
+        && request.resource.data.startedAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isAdmin() || (verifiedStudent() && request.auth.uid == uid
+        && resource.data.studentId == verifiedStudentId()
+        && resource.data.status == 'in_progress'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answers','status','updatedAt','completedAt','revision','submissionId'])
+        && request.resource.data.revision is int
+        && request.resource.data.revision == resource.data.get('revision', 0) + 1
+        && ((request.resource.data.status == 'in_progress' && !('submissionId' in request.resource.data))
+          || (request.resource.data.status == 'completed' && request.resource.data.submissionId is string
+            && request.resource.data.submissionId.size() == 36))
+        && request.resource.data.answers is map
+        && request.resource.data.updatedAt == request.time
+        && ((internalAccess(examId) && request.resource.data.status == 'in_progress'
+          && !('completedAt' in request.resource.data))
+          || (request.resource.data.status == 'completed'
+            && request.resource.data.completedAt == request.time
+            && (internalAccess(examId) || (internalEligibility(examId)
+              && request.time >= get(/databases/$(database)/documents/examPublic/$(examId)).data.endAt
+              && request.resource.data.answers == resource.data.answers)))));
+      allow delete: if isAdmin();
+    }
+
+    // Admin results query for the internal session collection group.
+    match /{path=**}/attempts/{attemptId} {
+      allow list: if isAdmin();
+    }
+
+    match /internalExamQuestions/{questionId} {
+      allow read: if isAdmin() || (verifiedStudent() && internalAccess(resource.data.examId));
+      allow create, update, delete: if isAdmin();
+    }
+    match /internalQuestionSecrets/{questionId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+
+    match /teacherBooks/{bookId} {
+      allow read, write: if isAdmin();
+      match /records/{recordId} { allow read, write: if isAdmin(); }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
