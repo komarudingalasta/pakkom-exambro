@@ -667,6 +667,23 @@ async function examResultsAdmin(){
  var exams=data[0].docs.map(function(d){return Object.assign({id:d.id},d.data());}).sort(function(a,b){return String(a.name||'').localeCompare(String(b.name||''));});
  var students=data[1].docs.map(function(d){return Object.assign({id:d.id},d.data());});
  var attempts=data[2].docs.map(function(d){return Object.assign({id:d.id},d.data());});
+ // Internal exams use verified UID-scoped sessions, not legacy examAttempts.
+ var internalIds=new Set(exams.filter(e=>e.examType==='internal').map(e=>e.id));
+ if(internalIds.size){
+   var identities=(await db.collection('studentIdentities').get({source:'server'})).docs;
+   var knownStudents=new Set(students.map(st=>st.id));
+   var verifiedAttempts=[];
+   for(var offset=0;offset<identities.length;offset+=12){
+     var batches=await Promise.all(identities.slice(offset,offset+12).filter(d=>knownStudents.has(d.data().studentId)).map(async d=>{
+       var sessions=await db.collection('internalExamSessions').doc(d.id).collection('attempts').get({source:'server'});
+       return sessions.docs.filter(q=>internalIds.has(q.id)&&q.data().examId===q.id&&q.data().studentId===d.data().studentId).map(q=>Object.assign({id:q.id},q.data()));
+     }));
+     batches.forEach(batch=>verifiedAttempts.push(...batch));
+   }
+   var verifiedMap=new Map();
+   verifiedAttempts.forEach(at=>{var key=JSON.stringify([at.studentId,at.examId]),prev=verifiedMap.get(key);if(!prev||(prev.status!=='completed'&&at.status==='completed'))verifiedMap.set(key,at);});
+   attempts=attempts.filter(at=>!internalIds.has(at.examId)).concat(Array.from(verifiedMap.values()));
+ }
  var classes=[...new Set(students.map(function(x){return x.classId;}).filter(Boolean))].sort(function(a,b){return String(a).localeCompare(String(b),undefined,{numeric:true});});
  window.__pakkomResultData={exams:exams,students:students,attempts:attempts};
  top('Hasil Pengerjaan Ujian','<div class="wrap"><div class="card result-filter-card"><div class="section-head"><div><h2>Status Pengerjaan Siswa</h2><p class="muted">Belum Ujian = jadwal belum berakhir dan belum membuka soal. Tidak Ujian = jadwal sudah lewat tanpa aktivitas pengerjaan. Status pelanggaran ditandai khusus.</p></div></div><div class="grid result-filter-grid"><select id="resultExam"><option value="">Semua ujian</option>'+exams.map(function(x){return '<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>';}).join('')+'</select><select id="resultClass"><option value="">Semua kelas</option>'+classes.map(function(c){return '<option value="'+esc(c)+'">'+esc(c)+'</option>';}).join('')+'</select></div><div id="resultSummary"></div></div><div class="card"><div id="resultTable"></div></div></div>',admin,'Admin');
