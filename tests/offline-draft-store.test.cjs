@@ -26,3 +26,11 @@ test('concurrent writes with same revision cannot both commit',async()=>{
  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
  assert.equal((await store.read(a)).revision,1);
 });
+
+test('locked submission ID remains immutable across retries',async()=>{
+ const a=store.key('u5','exam','session');
+ await store.write(a,0,{answers:{q:'A'},locked:true,submissionId:'original'});
+ await assert.rejects(store.write(a,1,{answers:{q:'A'},locked:true,submissionId:'other'}),/locked/);
+ await store.write(a,1,{answers:{q:'A'},locked:true,submissionId:'original',serverRevision:1});
+ assert.equal((await store.read(a)).submissionId,'original');
+});
