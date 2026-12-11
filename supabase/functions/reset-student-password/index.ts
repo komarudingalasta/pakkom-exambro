@@ -1,7 +1,13 @@
 import { firebaseServices, requireAdmin } from "../_shared/firebase.ts";
 import { FieldValue } from "npm:firebase-admin@13.4.0/firestore";
-const reply=(status:number,body:object)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json","cache-control":"no-store"}});
-Deno.serve(async req=>{
+export async function handleReset(req:Request){
+ const origin=req.headers.get("origin");
+ const allowed=Deno.env.get("EXAMBRO_ALLOWED_ORIGIN");
+ const headers:Record<string,string>={"content-type":"application/json","cache-control":"no-store","vary":"Origin"};
+ if(origin&&allowed&&origin===allowed){headers["access-control-allow-origin"]=origin;headers["access-control-allow-headers"]="authorization, content-type";headers["access-control-allow-methods"]="POST, OPTIONS";}
+ const reply=(status:number,body:object)=>new Response(JSON.stringify(body),{status,headers});
+ if(origin&&origin!==allowed)return reply(403,{ok:false});
+ if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
  if(req.method!=="POST")return reply(405,{ok:false});
  if(Deno.env.get("EXAMBRO_RESET_ENABLED")!=="true")return reply(503,{ok:false,code:"DISABLED"});
  try{
@@ -30,4 +36,5 @@ Deno.serve(async req=>{
  await db.collection("backendResetAudit").add({actor,studentId,uid,at:FieldValue.serverTimestamp(),result:"reset"});
  return reply(200,{ok:true});
  }catch(e){return reply(e instanceof Error&&e.message==="RATE_LIMIT"?429:400,{ok:false,code:"RESET_NOT_CONFIRMED"});}
-});
+}
+if(import.meta.main)Deno.serve(handleReset);
