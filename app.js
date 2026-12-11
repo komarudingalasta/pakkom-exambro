@@ -159,12 +159,23 @@ function checkIdle(){
 }
 async function restoreStudent(){
  var s=readSession();if(!s||expired(s)){clearSession();return false;}
- try{await ensureAnon();var u=auth.currentUser;if(u&&!u.isAnonymous){var identity=await db.collection('studentIdentities').doc(u.uid).get({source:'server'});if(!identity.exists||identity.data().active!==true||identity.data().studentId!==s.id){clearSession();return false;}}var d=await db.collection('students').doc(s.id).get();if(!d.exists){clearSession();return false;}var x=d.data();if(x.approved!==true||x.active!==true||String(x.classId)!==String(s.classId)){clearSession();return false;}var cls=await db.collection('classes').doc(s.classId).get();if(!cls.exists||cls.data().active===false){clearSession();return false;}state.classId=s.classId;state.student=Object.assign({id:d.id},x);lastWrite=Number(s.lastActivity)||Date.now();return true;}catch(e){clearSession();return false;}
+ try{await ensureAnon();var u=auth.currentUser;if(u&&!u.isAnonymous){var identity=await db.collection('studentIdentities').doc(u.uid).get({source:'server'});if(!identity.exists||identity.data().active!==true||identity.data().studentId!==s.id){clearSession();return false;}}var d=await db.collection('students').doc(s.id).get();if(!d.exists){clearSession();return false;}var x=d.data();if(x.approved!==true||x.active!==true||String(x.classId)!==String(s.classId)){clearSession();return false;}var cls=await db.collection('classes').doc(s.classId).get();if(!cls.exists||cls.data().active===false){clearSession();return false;}state.classId=s.classId;state.student=Object.assign({id:d.id},x);lastWrite=Number(s.lastActivity)||Date.now();return true;}catch(e){
+  var verified=auth.currentUser&&!auth.currentUser.isAnonymous;
+  if(verified&&(navigator.onLine===false||['unavailable','deadline-exceeded','auth/network-request-failed'].includes(e.code)))throw e;
+  clearSession();return false;
+ }
 }
 
 async function home(){
  disableExamGuard();
- if(await restoreStudent()){studentDashboard();return;}
+ try{
+  if(await restoreStudent()){studentDashboard();return;}
+ }catch(e){
+  app.innerHTML='<main class="wrap"><div class="card"><h2>Sesi menunggu koneksi</h2><p>Draft yang sudah disimpan tetap tersedia di perangkat. Sambungkan internet untuk memverifikasi sesi.</p><button class="btn" id="verifySessionAgain">Periksa sesi</button></div></main>';
+  el('verifySessionAgain').onclick=()=>{window.removeEventListener('online',home);void home();};
+  window.addEventListener('online',home,{once:true});
+  return;
+ }
  var u=auth.currentUser;if(u&&!u.isAnonymous&&await isAdmin()){await loadBranding();await syncServerClock();admin();return;}
  try{if(u&&!u.isAnonymous){await auth.signOut();}await ensureAnon();}catch(e){}
  await loadBranding();await syncServerClock();renderHome('');
@@ -253,7 +264,30 @@ async function studentDashboard(){
  try{var s=await db.collection('examPublic').where('active','==',true).get();state.exams=sortExamsBySchedule(s.docs.map(function(d){return Object.assign({id:d.id},d.data());}).filter(function(x){return !Array.isArray(x.allowedClasses)||!x.allowedClasses.length||x.allowedClasses.indexOf(state.classId)>=0;}));}catch(e){app.innerHTML='<div class="login card"><h2>Jadwal belum dapat dimuat</h2><button class="btn block" id="scheduleRetry">Muat ulang</button></div>';el('scheduleRetry').onclick=studentDashboard;return;}
  var attempts={};
  try{var ids=state.exams.map(function(x){return x.id;});for(var i=0;i<ids.length;i+=10){var q=await db.collection('examAttempts').where('studentId','==',state.student.id).where('examId','in',ids.slice(i,i+10)).get();q.docs.forEach(function(d){var x=d.data();attempts[String(x.examId)]=Object.assign({id:d.id},x);});}}catch(e){console.warn('load attempt query',e);try{var attemptDocs=await Promise.all(state.exams.map(function(x){return db.collection('examAttempts').doc(attemptId(x.id)).get();}));attemptDocs.forEach(function(d,i){if(d.exists)attempts[String(state.exams[i].id)]=Object.assign({id:d.id},d.data());});}catch(err){await pakkomAlert('Status ujian belum dapat dimuat. Coba buka ulang halaman.');return;}}
- if(auth.currentUser&&!auth.currentUser.isAnonymous){try{var internal=state.exams.filter(x=>x.examType==='internal');var docs=await Promise.all(internal.map(x=>db.collection('internalExamSessions').doc(auth.currentUser.uid).collection('attempts').doc(x.id).get({source:'server'})));docs.forEach((d,i)=>{delete attempts[internal[i].id];if(d.exists)attempts[internal[i].id]=d.data()});}catch(e){console.warn('Internal status unavailable',e);}}
+ if(auth.currentUser&&!auth.currentUser.isAnonymous){
+  try{
+   var uid=auth.currentUser.uid, studentId=state.student.id;
+   var internal=state.exams.filter(x=>x.examType==='internal');
+   var sessions=await Promise.all(internal.map(x=>db.collection('internalExamSessions').doc(uid).collection('attempts').doc(x.id).get({source:'server'})));
+   if(auth.currentUser?.uid!==uid||state.student?.id!==studentId)return;
+   await Promise.all(sessions.map(async (doc,index)=>{
+    var examId=internal[index].id;
+    delete attempts[examId];
+    if(!doc.exists)return;
+    var session=attempts[examId]=doc.data();
+    if(session.status==='completed'){
+     try{
+      var draft=await readVerifiedDraft(uid,examId,session.startedAt);
+      if(draft?.locked)session.finalDraftStatus=matchesFinalDraft(draft,session,studentId)?'verified':'review';
+     }catch(error){
+      console.warn('Final draft verification unavailable',error);
+      session.finalDraftStatus='unavailable';
+     }
+    }
+   }));
+   if(auth.currentUser?.uid!==uid||state.student?.id!==studentId)return;
+  }catch(e){console.warn('Internal status unavailable',e);}
+ }
  await syncServerClock();var now=nowDate(),todayCount=0,completedCount=0,pendingToday=0;
  state.exams.forEach(function(x){var at=attempts[x.id],sd=toDate(x.startAt);if(at&&at.status==='completed')completedCount++;if(sd&&dateKey(sd)<=dateKey(now)&&toDate(x.endAt)&&dateKey(x.endAt)>=dateKey(now)){todayCount++;if(!at||at.status!=='completed')pendingToday++;}});
  var groups=groupByExamDate(state.exams),cards='';
@@ -271,7 +305,12 @@ function examCard(x,attempt){
  var meta='<div class="exam-meta">'+(sd?'<span class="time-chip">Mulai '+esc(timeOnly(x.startAt))+'</span>':'')+(ed?'<span class="time-chip">Selesai '+esc((dateKey(x.startAt)!==dateKey(x.endAt)?dateInfo(x.endAt).short+' ':'')+timeOnly(x.endAt))+'</span>':'')+'</div>';
  if(attempt&&attempt.status==='completed'){
   var violation=attempt.completionReason==='left_exam_twice'||attempt.autoCompleted===true;var timed=attempt.completionReason==='time_expired';
-  return '<div class="exam-card-modern"><div class="row"><div><h3>'+esc(x.name)+'</h3><div class="muted">'+esc(x.subject||'Ujian online')+'</div></div><span class="pill '+(violation?'red':'orange')+'">Sudah Ujian</span></div>'+meta+'<div class="notice '+(violation?'violation-note':'')+'">'+(violation?'<b>Diakhiri otomatis karena pelanggaran.</b><br>Batas perpindahan tab/aplikasi telah tercapai.':(timed?'Waktu ujian habis. Akses soal ditutup.':'Ujian sudah selesai dan terkunci.'))+'</div><button class="btn '+(violation?'red':'orange')+' block" disabled>Sudah Ujian</button></div>';
+  var finalNotice={
+   verified:'Jawaban diterima server.',
+   review:'Isi draft belum terkonfirmasi. Draft tetap tersimpan untuk pemeriksaan pengawas.',
+   unavailable:'Draft perangkat belum dapat diperiksa.'
+  }[attempt.finalDraftStatus];
+  return '<div class="exam-card-modern"><div class="row"><div><h3>'+esc(x.name)+'</h3><div class="muted">'+esc(x.subject||'Ujian online')+'</div></div><span class="pill '+(violation?'red':'orange')+'">Sudah Ujian</span></div>'+meta+'<div class="notice '+(violation?'violation-note':'')+'">'+(violation?'<b>Diakhiri otomatis karena pelanggaran.</b><br>Batas perpindahan tab/aplikasi telah tercapai.':(timed?'Waktu ujian habis. Akses soal ditutup.':esc(finalNotice||'Ujian sudah selesai dan terkunci.')))+'</div><button class="btn '+(violation?'red':'orange')+' block" disabled>Sudah Ujian</button></div>';
  }
  if(attempt&&attempt.status==='in_progress'&&past)return '<div class="exam-card-modern"><h3>'+esc(x.name)+'</h3>'+meta+'<div class="notice">Akses berakhir. Hubungi admin untuk status pengerjaan.</div></div>';
  if(attempt&&attempt.status==='in_progress')return '<div class="exam-card-modern"><div class="row"><div><h3>'+esc(x.name)+'</h3><div class="muted">'+esc(x.subject||'Ujian online')+'</div></div><span class="pill orange">Sedang dikerjakan</span></div>'+meta+'<button class="btn block exam-resume" data-id="'+esc(x.id)+'">Lanjutkan Ujian</button></div>';
@@ -627,7 +666,62 @@ async function deleteStudent(id,name){var ok=await pakkomConfirm('Hapus akun sis
 async function bulkStudents(action){var ids=selectedStudentIds();if(!ids.length)return;var label=action==='approve'?'approve':action==='activate'?'aktifkan':action==='deactivate'?'nonaktifkan':'hapus',ok=await pakkomConfirm(label.charAt(0).toUpperCase()+label.slice(1)+' '+ids.length+' siswa terpilih?');if(!ok)return;try{for(var i=0;i<ids.length;i+=400){var batch=db.batch();ids.slice(i,i+400).forEach(function(id){var ref=db.collection('students').doc(id);if(action==='approve')batch.update(ref,{approved:true,active:true,approvedAt:firebase.firestore.FieldValue.serverTimestamp()});else if(action==='activate')batch.update(ref,{active:true});else if(action==='deactivate')batch.update(ref,{active:false});else batch.delete(ref);});await batch.commit();}if(action==='delete'){for(var j=0;j<ids.length;j++){try{await db.collection('studentCredentials').doc(ids[j]).delete();}catch(_e){}var q=await db.collection('examAttempts').where('studentId','==',ids[j]).get();for(var k=0;k<q.docs.length;k+=400){var b2=db.batch();q.docs.slice(k,k+400).forEach(function(d){b2.delete(d.ref);});await b2.commit();}}}studentsAdmin();}catch(e){pakkomAlert('Aksi massal gagal: '+(e.code||e.message));}}
 async function approveStudent(id){await db.collection('students').doc(id).update({approved:true,active:true,approvedAt:firebase.firestore.FieldValue.serverTimestamp()});studentsAdmin();}
 async function addStudentManual(){var nis=el('anIS').value.trim(),name=el('anName').value.trim(),cls=el('anClass').value.trim().toUpperCase(),p=el('anPass').value||'123456';if(!nis||!name||!cls||p.length<6)return alert('NIS, nama, kelas dan password minimal 6 karakter wajib.');var q=await db.collection('students').where('nis','==',nis).limit(1).get();if(!q.empty)return alert('NIS sudah terdaftar.');await ensureClassExists(cls);var ref=db.collection('students').doc();await ref.set({nis:nis,name:name,classId:cls,passwordHash:await sha256(p),passwordAdminVisible:true,active:true,approved:true,registrationSource:'admin-manual',createdAt:firebase.firestore.FieldValue.serverTimestamp()});await saveStudentCredential(ref.id,p);studentsAdmin();}
-async function resetStudent(id){if(!(await isAdmin()))return adminLogin();var studentDoc=await db.collection('students').doc(id).get({source:'server'});if(!studentDoc.exists)return pakkomAlert('Siswa tidak ditemukan.');var mapped=await db.collection('studentIdentities').where('studentId','==',id).limit(1).get({source:'server'});if(studentDoc.data().permanentAccount===true||!mapped.empty){if(!window.PAKKOM_RESET_ENDPOINT)return pakkomAlert('Layanan reset Firebase belum diaktifkan. Sandi belum diubah.');var next=prompt('Password Firebase baru:');if(next===null)return;if(next.length<6||next.length>128)return pakkomAlert('Password harus 6–128 karakter.');if(resetStudent.pending)return;resetStudent.pending=true;var controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),20000);try{var endpoint=new URL(window.PAKKOM_RESET_ENDPOINT);if(endpoint.origin!=='https://rfqnbeavnxfmmwuclcqn.supabase.co'||endpoint.pathname!=='/functions/v1/reset-student-password')throw Error('Endpoint tidak sah');var token=await auth.currentUser.getIdToken();var response=await fetch(endpoint.href,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({studentId:id,password:next}),signal:controller.signal});var result=await response.json();if(!response.ok||result.ok!==true)throw Error('Reset belum terkonfirmasi');await pakkomAlert('Password Firebase berhasil diperbarui.');studentsAdmin();}catch(e){await pakkomAlert('Reset belum dapat dikonfirmasi. Periksa hasil sebelum mencoba kembali.');}finally{clearTimeout(timeout);resetStudent.pending=false;}return;}var p=prompt('Password baru:');if(p===null)return;if(p.length<6)return alert('Password minimal 6 karakter.');await db.collection('students').doc(id).update({passwordHash:await sha256(p),password:firebase.firestore.FieldValue.delete(),passwordAdminVisible:true,passwordUpdatedAt:firebase.firestore.FieldValue.serverTimestamp()});await saveStudentCredential(id,p);alert('Password diperbarui dan dapat dilihat admin.');studentsAdmin();}
+async function resetStudent(id){
+ if(!(await isAdmin()))return adminLogin();
+ if(resetStudent.pending)return;
+ resetStudent.pending=true;
+ var timeout;
+ try{
+  var studentRef=db.collection('students').doc(id);
+  var studentDoc=await studentRef.get({source:'server'});
+  if(!studentDoc.exists)return await pakkomAlert('Siswa tidak ditemukan.');
+  var mapped=await db.collection('studentIdentities').where('studentId','==',id).limit(1).get({source:'server'});
+  var trusted=studentDoc.data().permanentAccount===true||!mapped.empty;
+  if(trusted&&!window.PAKKOM_RESET_ENDPOINT)return await pakkomAlert('Layanan reset Firebase belum diaktifkan. Sandi belum diubah.');
+  var password=prompt(trusted?'Password Firebase baru:':'Password baru:');
+  if(password===null)return;
+  if(password.length<6||password.length>128)return await pakkomAlert('Password harus 6–128 karakter.');
+
+  if(trusted){
+   var endpoint=new URL(window.PAKKOM_RESET_ENDPOINT);
+   if(endpoint.origin!=='https://rfqnbeavnxfmmwuclcqn.supabase.co'||endpoint.pathname!=='/functions/v1/reset-student-password')
+    return await pakkomAlert('Alamat layanan reset tidak sah. Sandi belum diubah.');
+   var controller=new AbortController();
+   timeout=setTimeout(()=>controller.abort(),20000);
+   var token=await auth.currentUser.getIdToken();
+   var response=await fetch(endpoint.href,{method:'POST',headers:{
+    Authorization:'Bearer '+token,'Content-Type':'application/json'
+   },body:JSON.stringify({studentId:id,password:password,operationId:crypto.randomUUID()}),signal:controller.signal});
+   var result=await response.json();
+   if(result.code==='PASSWORD_CHANGED')return await pakkomAlert('Password Firebase sudah berubah. Penyelesaian audit atau pencabutan sesi belum terkonfirmasi. Hubungi pengelola sebelum mencoba kembali.');
+   if(result.code==='RESET_RECENT')return await pakkomAlert('Reset baru saja selesai. Permintaan ini tidak mengubah sandi.');
+   if(result.code==='RESET_PENDING')return await pakkomAlert('Ada reset yang masih perlu diperiksa. Hubungi pengelola sebelum mencoba kembali.');
+   if(!response.ok||result.ok!==true)throw Error('Reset belum terkonfirmasi');
+  }else{
+   var original=studentDoc.data();
+   var passwordHash=await sha256(password);
+   var fields=firebase.firestore.FieldValue;
+   var credentials=db.collection('studentCredentials').doc(id);
+   await db.runTransaction(async tx=>{
+    var current=(await tx.get(studentRef)).data();
+    if(!current||current.permanentAccount===true||current.passwordHash!==original.passwordHash
+      ||current.password!==original.password
+      ||current.passwordUpdatedAt?.toMillis()!==original.passwordUpdatedAt?.toMillis())throw Error('PASSWORD_CONFLICT');
+    tx.update(studentRef,{passwordHash:passwordHash,password:fields.delete(),
+      passwordAdminVisible:false,passwordUpdatedAt:fields.serverTimestamp()});
+    tx.set(credentials,{password:fields.delete(),updatedAt:fields.serverTimestamp()},{merge:true});
+   });
+  }
+  await pakkomAlert('Password berhasil diperbarui.');
+  studentsAdmin();
+ }catch(e){
+  if(e.message==='PASSWORD_CONFLICT')return await pakkomAlert('Data akun berubah sejak dibuka. Permintaan ini tidak mengubah sandi.');
+  await pakkomAlert('Reset belum dapat dikonfirmasi. Periksa hasil sebelum mencoba kembali.');
+ }finally{
+  clearTimeout(timeout);
+  resetStudent.pending=false;
+ }
+}
 async function toggleStudent(id,a){await db.collection('students').doc(id).update({active:!a});studentsAdmin();}
 function downloadTemplate(){var ws=XLSX.utils.aoa_to_sheet([['NIS','Nama','Kelas','Password'],['10001','Contoh Siswa','7A','123456']]);var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Siswa');XLSX.writeFile(wb,'Template-Siswa-PakKom.xlsx');}
 function normKey(s){return String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');}
@@ -674,9 +768,29 @@ async function examResultsAdmin(){
  var exams=data[0].docs.map(function(d){return Object.assign({id:d.id},d.data());}).sort(function(a,b){return String(a.name||'').localeCompare(String(b.name||''));});
  var students=data[1].docs.map(function(d){return Object.assign({id:d.id},d.data());});
  var attempts=data[2].docs.map(function(d){return Object.assign({id:d.id},d.data());});
+ var internalUnavailable=false;
+ if(exams.some(exam=>exam.examType==='internal')){
+  try{
+   var sessions=await db.collectionGroup('attempts').get({source:'server'});
+   var internalIds=new Set(exams.filter(exam=>exam.examType==='internal').map(exam=>exam.id));
+   var latest=new Map();
+   for(var item of sessions.docs){
+    var path=item.ref.path.split('/'), session=item.data();
+    if(path.length!==4||path[0]!=='internalExamSessions'||session.examId!==item.id||!internalIds.has(item.id))continue;
+    var key=JSON.stringify([session.studentId,session.examId]), prior=latest.get(key);
+    if(!prior||(prior.status!=='completed'&&session.status==='completed')){
+     latest.set(key,{studentId:session.studentId,examId:session.examId,status:session.status,internalSession:true});
+    }
+   }
+   attempts.push(...latest.values());
+  }catch(error){
+   internalUnavailable=true;
+   console.warn('Internal results unavailable',error);
+  }
+ }
  var classes=[...new Set(students.map(function(x){return x.classId;}).filter(Boolean))].sort(function(a,b){return String(a).localeCompare(String(b),undefined,{numeric:true});});
  window.__pakkomResultData={exams:exams,students:students,attempts:attempts};
- top('Hasil Pengerjaan Ujian','<div class="wrap"><div class="card result-filter-card"><div class="section-head"><div><h2>Status Pengerjaan Siswa</h2><p class="muted">Belum Ujian = jadwal belum berakhir dan belum membuka soal. Tidak Ujian = jadwal sudah lewat tanpa aktivitas pengerjaan. Status pelanggaran ditandai khusus.</p></div></div><div class="grid result-filter-grid"><select id="resultExam"><option value="">Semua ujian</option>'+exams.map(function(x){return '<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>';}).join('')+'</select><select id="resultClass"><option value="">Semua kelas</option>'+classes.map(function(c){return '<option value="'+esc(c)+'">'+esc(c)+'</option>';}).join('')+'</select></div><div id="resultSummary"></div></div><div class="card"><div id="resultTable"></div></div></div>',admin,'Admin');
+ top('Hasil Pengerjaan Ujian','<div class="wrap"><div class="card result-filter-card"><div class="section-head"><div><h2>Status Pengerjaan Siswa</h2><p class="muted">Belum Ujian = jadwal belum berakhir dan belum membuka soal. Tidak Ujian = jadwal sudah lewat tanpa aktivitas pengerjaan. Status pelanggaran ditandai khusus.</p></div></div><div class="grid result-filter-grid"><select id="resultExam"><option value="">Semua ujian</option>'+exams.map(function(x){return '<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>';}).join('')+'</select><select id="resultClass"><option value="">Semua kelas</option>'+classes.map(function(c){return '<option value="'+esc(c)+'">'+esc(c)+'</option>';}).join('')+'</select></div><div id="resultSummary"></div></div>'+(internalUnavailable?'<div class="notice" role="status">Status sesi ujian internal belum dapat diperiksa.</div>':'')+'<div class="card"><div id="resultTable"></div></div></div>',admin,'Admin');
  el('resultExam').onchange=renderExamResults;el('resultClass').onchange=renderExamResults;renderExamResults();
 }
 function renderExamResults(){
@@ -703,7 +817,7 @@ function renderExamResults(){
  if(el('resultSummary'))el('resultSummary').innerHTML='<div class="result-stats result-stats-polish"><div class="stat-chip stat-wait"><b>'+notstarted+'</b><span>Belum Ujian</span></div><div class="stat-chip stat-missed"><b>'+missed+'</b><span>Tidak Ujian</span></div><div class="stat-chip stat-live"><b>'+inprogress+'</b><span>Sedang Mengerjakan</span></div><div class="stat-chip stat-done"><b>'+completed+'</b><span>Sudah Ujian</span></div><div class="stat-chip stat-violation"><b>'+violations+'</b><span>Pelanggaran</span></div><div class="stat-chip stat-total"><b>'+rows.length+'</b><span>Total Peserta</span></div></div>';
  function statusHTML(r){if(r.status==='completed'){var v=r.attempt&&(r.attempt.completionReason==='left_exam_twice'||r.attempt.autoCompleted===true);return '<span class="pill '+(v?'red':'orange')+'">'+(v?'Sudah Ujian • Pelanggaran':r.attempt&&r.attempt.completionReason==='time_expired'?'Sudah Ujian • Waktu habis':'Sudah Ujian')+'</span>';}if(r.status==='in_progress')return '<span class="pill green">Sedang Mengerjakan</span>';if(r.status==='missed')return '<span class="pill gray">Tidak Ujian</span>';return '<span class="pill gray">Belum Ujian</span>';}
  function noteHTML(r){if(r.attempt&&r.attempt.completionReason==='time_expired')return '<span class="muted">Akses ditutup karena waktu habis.</span>'+violationLogHtml(r.attempt);if(r.status==='completed'&&r.attempt&&(r.attempt.completionReason==='left_exam_twice'||r.attempt.autoCompleted===true))return '<div class="violation-text">Otomatis dikunci: batas keluar tab tercapai</div>'+violationLogHtml(r.attempt);if(r.status==='missed')return '<span class="muted">Jadwal berakhir tanpa pengerjaan</span>';return '<span class="muted">—</span>'; }
- function actionHTML(r){return r.status==='completed'&&r.attempt?'<button class="btn green small result-reset" data-id="'+esc(r.attempt.id)+'" data-name="'+esc(r.student.name||r.student.nis||'siswa')+'">Aktifkan Ulang</button>':'<span class="muted">—</span>';}
+ function actionHTML(r){return r.status==='completed'&&r.attempt&&!r.attempt.internalSession?'<button class="btn green small result-reset" data-id="'+esc(r.attempt.id)+'" data-name="'+esc(r.student.name||r.student.nis||'siswa')+'">Aktifkan Ulang</button>':'<span class="muted">—</span>';}
  var table='<div class="result-desktop"><div class="table-wrap"><table class="table"><tr><th>Kelas</th><th>NIS</th><th>Nama</th><th>Ujian</th><th>Status</th><th>Keterangan</th><th>Aksi</th></tr>'+rows.map(function(r){return '<tr><td>'+esc(r.student.classId||'-')+'</td><td>'+esc(r.student.nis||'-')+'</td><td><b>'+esc(r.student.name||'-')+'</b></td><td>'+esc(r.exam.name||'-')+'</td><td>'+statusHTML(r)+'</td><td>'+noteHTML(r)+'</td><td>'+actionHTML(r)+'</td></tr>';}).join('')+'</table></div></div>';
  var cards='<div class="result-mobile">'+rows.map(function(r){return '<article class="result-student-card '+esc(r.status)+'"><div class="result-card-head"><div><b>'+esc(r.student.name||'-')+'</b><span>NIS '+esc(r.student.nis||'-')+' • Kelas '+esc(r.student.classId||'-')+'</span></div>'+statusHTML(r)+'</div><div class="result-card-exam">'+esc(r.exam.name||'-')+'</div><div class="result-card-note">'+noteHTML(r)+'</div><div class="result-card-action">'+actionHTML(r)+'</div></article>';}).join('')+'</div>';
  var html=rows.length?table+cards:'<div class="empty">Tidak ada peserta untuk ujian/kelas yang dipilih.</div>';
@@ -1182,6 +1296,24 @@ async function studentIdentityManager(){
  }catch(e){top('Identitas ujian siswa','<div class="wrap card">'+esc(e.message)+'<p>Periksa Firestore Rules dan koneksi.</p></div>',()=>v21Hub('more'),'Kembali')}
 }
 
+function answersMatch(snapshot, stored){
+ var saved=stored||{}, keys=Object.keys(snapshot);
+ return keys.length===Object.keys(saved).length
+   && keys.every(key=>JSON.stringify(snapshot[key])===JSON.stringify(saved[key]));
+}
+
+function readVerifiedDraft(uid,examId,started){
+ var store=globalThis.PakKomDraftStore;
+ if(!store||!started||typeof started.toMillis!=='function')throw Error('Penyimpanan sesi belum tersedia');
+ return store.read(store.key(uid,examId,String(started.toMillis())));
+}
+
+function matchesFinalDraft(draft,session,studentId){
+ return session.studentId===studentId&&draft?.studentId===studentId&&draft.locked===true
+   && Boolean(draft.submissionId)&&draft.submissionId===session.submissionId
+   && answersMatch(draft.answers,session.answers);
+}
+
 async function openVerifiedInternalExam(x){
  var u=auth.currentUser,student=state.student;
  if(!u||u.isAnonymous||!student)return pakkomAlert('Gunakan akun ujian terverifikasi dari admin.');
@@ -1191,7 +1323,20 @@ async function openVerifiedInternalExam(x){
  var ref=db.collection('internalExamSessions').doc(u.uid).collection('attempts').doc(x.id);
  var stamp=()=>firebase.firestore.FieldValue.serverTimestamp();
  await db.runTransaction(async tx=>{var d=await tx.get(ref);if(d.exists){if(!['in_progress','completed'].includes(d.data().status))throw Error('Status sesi tidak valid');return}tx.set(ref,{studentId:student.id,examId:x.id,status:'in_progress',answers:{},startedAt:stamp(),updatedAt:stamp()})});
- var sessionDoc=await ref.get({source:'server'});var completed=sessionDoc.data();if(completed.studentId!==student.id||completed.examId!==x.id)throw Error('Identitas sesi berubah');if(completed.status==='completed'){await pakkomAlert('Server mencatat ujian sudah selesai. Draft lokal tetap dipertahankan untuk pemeriksaan.');return studentDashboard()}var pair=[sessionDoc,await db.collection('internalExamQuestions').where('examId','==',x.id).get({source:'server'})];
+ var sessionDoc=await ref.get({source:'server'}), sessionData=sessionDoc.data();
+ if(sessionData.studentId!==student.id||sessionData.examId!==x.id)throw Error('Identitas sesi berubah');
+ var store=globalThis.PakKomDraftStore, started=sessionData.startedAt;
+ if(!store||!started||typeof started.toMillis!=='function')throw Error('Penyimpanan sesi belum tersedia');
+ var draftId=store.key(u.uid,x.id,String(started.toMillis()));
+ var saved=await store.read(draftId);
+ if(auth.currentUser?.uid!==u.uid||state.student!==student)return;
+ if(saved&&saved.studentId!==student.id)throw Error('Identitas draft tidak sesuai');
+ if(sessionData.status==='completed'){
+   var verified=matchesFinalDraft(saved,sessionData,student.id);
+   await pakkomAlert(verified?'Jawaban diterima server. Ujian selesai.':'Server mencatat ujian sudah selesai. Draft lokal tetap dipertahankan untuk pemeriksaan.');
+   return studentDashboard();
+ }
+ var pair=[sessionDoc,await db.collection('internalExamQuestions').where('examId','==',x.id).get({source:'server'})];
  var qs=pair[1].docs.map(d=>Object.assign({},d.data(),{id:d.id})).sort((a,b)=>a.order-b.order);
  if(!qs.length||qs.length!==x.questionCount)throw Error('Paket soal tidak lengkap');
  if(auth.currentUser?.uid!==u.uid||state.student!==student)return;
@@ -1200,12 +1345,20 @@ async function openVerifiedInternalExam(x){
  var key='pakkom-draft-282:'+u.uid+':'+x.id;
  // Legacy drafts lack a verified session ID. Preserve them without automatic replay.
  var legacyPending=false;try{legacyPending=localStorage.getItem(key)!==null}catch(e){}
- var store=globalThis.PakKomDraftStore;
- var started=pair[0].data().startedAt;
- if(!store||!started||typeof started.toMillis!=='function')throw Error('Penyimpanan sesi belum tersedia');
- var draftId=store.key(u.uid,x.id,String(started.toMillis())),revision=0,serverRevision=pair[0].data().revision||0,submissionId=null,queue=Promise.resolve(),storageFailed=false,pending=0;
- var saved=await store.read(draftId);
- if(saved){if(saved.studentId!==student.id)throw Error('Identitas draft tidak sesuai');revision=saved.revision;submissionId=saved.submissionId||null;if(saved.serverRevision!==undefined&&saved.serverRevision!==serverRevision&&Object.keys(saved.dirty||{}).length)throw Error('Konflik revision server; draft dipertahankan untuk pengawas');dirty=saved.dirty||{};answers=Object.assign({},pair[0].data().answers||{},dirty);i=Math.min(qs.length-1,Math.max(0,Number(saved.i)||0));locked=saved.locked===true;if(locked)answers=saved.answers;}
+ var revision=0,serverRevision=sessionData.revision||0,submissionId=null,queue=Promise.resolve(),storageFailed=false,pending=0;
+ if(saved){
+   revision=saved.revision;
+   submissionId=saved.submissionId||null;
+   dirty=saved.dirty||{};
+   locked=saved.locked===true;
+   if(saved.serverRevision!==undefined&&saved.serverRevision!==serverRevision){
+     var accepted=Object.keys(dirty).every(key=>JSON.stringify(dirty[key])===JSON.stringify(answers[key]));
+     if(!accepted||(locked&&!answersMatch(saved.answers,answers)))throw Error('Konflik revision server; draft dipertahankan untuk pengawas');
+     dirty={};
+   }
+   answers=locked?saved.answers:Object.assign({},answers,dirty);
+   i=Math.min(qs.length-1,Math.max(0,Number(saved.i)||0));
+ }
  state.currentExam=x;
  function active(){return !ended&&state.currentExam===x&&auth.currentUser?.uid===u.uid}
  function status(t){if(active()&&el('v27Status'))el('v27Status').textContent=storageFailed?'Penyimpanan lokal gagal • jangan tutup halaman':t}
@@ -1218,15 +1371,15 @@ async function openVerifiedInternalExam(x){
  await persist();
  if(storageFailed)throw Error('IndexedDB tidak dapat menyimpan draft');
  function capture(){if(locked||nowMs()>=toDate(x.endAt).getTime())return;var root=el('v27Question');if(!root)return;var q=qs[i],v=readInternalAnswer(root,q);if(v===undefined||JSON.stringify(v)===JSON.stringify(answers[q.id]))return;var next=Object.assign({},answers,{[q.id]:v});if(new TextEncoder().encode(JSON.stringify(next)).length>600000){status('Jawaban terlalu besar');return}answers=next;dirty[q.id]=v;status('Menyimpan ke perangkat…');persist()}
- function backup(){if(!locked)return;var data={format:'pakkom-emergency-v1',uid:u.uid,studentId:student.id,examId:x.id,answers:answers,unsynced:dirty,exportedAt:new Date().toISOString()};var url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));var link=document.createElement('a');link.href=url;link.download='Cadangan_Ujian_'+String(student.nis||student.id).replace(/[^a-z0-9_-]/gi,'_')+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+ async function backup(){if(!locked)return;await queue;var data={format:'pakkom-emergency-v1',uid:u.uid,studentId:student.id,examId:x.id,sessionId:String(started.toMillis()),submissionId:submissionId,serverRevision:serverRevision,localRevision:revision,deadline:toDate(x.endAt).getTime(),answers:answers,unsynced:dirty,exportedAt:new Date().toISOString()};var url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));var link=document.createElement('a');link.href=url;link.download='Cadangan_Ujian_'+String(student.nis||student.id).replace(/[^a-z0-9_-]/gi,'_')+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  function lock(){if(!locked||!submissionId){locked=true;submissionId=submissionId||crypto.randomUUID();persist();}var root=el('v27Question');if(root)root.querySelectorAll('input,textarea,select,button').forEach(c=>c.disabled=true);['v27Prev','v27Next'].forEach(k=>{if(el(k))el(k).disabled=true});if(el('v27Finish'))el('v27Finish').textContent='Coba kirim ulang';if(el('v28Backup'))el('v28Backup').hidden=false}
  async function sync(finish){if(!active()||busy||permanentFailure||(!finish&&!Object.keys(dirty).length))return;if(finish)lock();busy=true;await queue;if(storageFailed||!active()||navigator.onLine===false){busy=false;last=Date.now();if(!storageFailed)status('Tersimpan di perangkat • menunggu koneksi');return}last=Date.now();var snap=JSON.parse(JSON.stringify(dirty)),finalSnapshot=finish?JSON.parse(JSON.stringify(answers)):null;status('Menyinkronkan jawaban…');
- try{var acknowledgedRevision=await db.runTransaction(async tx=>{var d=await tx.get(ref);if(!d.exists)throw Error('Sesi tidak ditemukan');var old=d.data();if(old.studentId!==student.id||old.examId!==x.id||!old.startedAt||old.startedAt.toMillis()!==started.toMillis())throw Error('Identitas sesi berubah');if(old.status==='completed'){if(finish&&old.submissionId===submissionId&&Object.keys(finalSnapshot).length===Object.keys(old.answers||{}).length&&Object.keys(finalSnapshot).every(k=>JSON.stringify((old.answers||{})[k])===JSON.stringify(finalSnapshot[k])))return old.revision||0;throw Error('Sesi terkunci');}if((old.revision||0)!==serverRevision)throw Error('Konflik revision server');var patch={answers:Object.assign({},old.answers,snap),updatedAt:stamp(),revision:serverRevision+1};if(finish){if(Object.keys(patch.answers).length!==Object.keys(finalSnapshot).length||!Object.keys(finalSnapshot).every(k=>JSON.stringify(patch.answers[k])===JSON.stringify(finalSnapshot[k])))throw Error('Konflik snapshot akhir');patch.status='completed';patch.submissionId=submissionId;patch.completedAt=stamp()}tx.update(ref,patch);return patch.revision});
+ try{var acknowledgedRevision=await db.runTransaction(async tx=>{var d=await tx.get(ref);if(!d.exists)throw Error('Sesi tidak ditemukan');var old=d.data();if(old.studentId!==student.id||old.examId!==x.id||!old.startedAt||old.startedAt.toMillis()!==started.toMillis())throw Error('Identitas sesi berubah');if(old.status==='completed'){if(finish&&old.submissionId===submissionId&&answersMatch(finalSnapshot,old.answers))return old.revision||0;throw Error('Sesi terkunci');}if((old.revision||0)!==serverRevision)throw Error('Konflik revision server');var patch={answers:Object.assign({},old.answers,snap),updatedAt:stamp(),revision:serverRevision+1};if(finish){if(!answersMatch(finalSnapshot,patch.answers))throw Error('Konflik snapshot akhir');patch.status='completed';patch.submissionId=submissionId;patch.completedAt=stamp()}tx.update(ref,patch);return patch.revision});
  serverRevision=acknowledgedRevision;Object.keys(snap).forEach(k=>{if(JSON.stringify(dirty[k])===JSON.stringify(snap[k]))delete dirty[k]});
  if(finish){await persist();ended=true;clearInterval(timer);window.removeEventListener('online',reconnect);state.currentExam=null;await pakkomAlert('Jawaban diterima server. Ujian selesai.');return studentDashboard()}retryDelay=0;syncDelay=120000+Math.floor(Math.random()*30001);await persist();if(!storageFailed)status(Object.keys(dirty).length?'Tersimpan di perangkat • belum sinkron':'Jawaban tersimpan di server');
  }catch(e){permanentFailure=['permission-denied','unauthenticated','invalid-argument'].includes(e.code)||/Identitas sesi berubah|Sesi terkunci|Konflik snapshot akhir|Konflik revision server|Sesi tidak ditemukan/.test(e.message);retryDelay=Math.min(300000,Math.max(30000,retryDelay*2)+Math.floor(Math.random()*5000));status('Belum tersinkron: '+e.message+(localOK?' • draft tersimpan di perangkat':' • jangan tutup halaman'))}finally{busy=false}}
  function draw(){if(!active())return;var q=qs[i];app.innerHTML='<div class="wrap"><div class="card"><h2>'+esc(x.name)+'</h2><p>Soal '+(i+1)+' / '+qs.length+'</p><p id="v27Time"></p><div id="v27Question">'+internalQuestionMarkup(q,answers[q.id])+'</div><p id="v27Status"></p><div class="row"><button class="btn gray" id="v27Prev" '+(i===0||x.allowBack===false?'disabled':'')+'>Sebelumnya</button><button class="btn" id="v27Next" '+(i===qs.length-1?'disabled':'')+'>Berikutnya</button></div><button class="btn block" id="v27Finish">Kirim jawaban</button><button class="btn outline block" id="v28Backup" hidden>Unduh cadangan untuk pengawas</button></div></div>';
- status(legacyPending?'Draft lama tersedia untuk pemeriksaan pengawas':Object.keys(dirty).length?(localOK?'Tersimpan di perangkat • belum sinkron':'Draft belum tersimpan'):'Jawaban tersimpan di server');var root=el('v27Question');root.addEventListener('input',capture);root.addEventListener('change',capture);
+ status(locked?'Snapshot akhir tersimpan di perangkat • menunggu konfirmasi server':legacyPending?'Draft lama tersedia untuk pemeriksaan pengawas':Object.keys(dirty).length?(localOK?'Tersimpan di perangkat • belum sinkron':'Draft belum tersimpan'):'Jawaban tersimpan di server');var root=el('v27Question');root.addEventListener('input',capture);root.addEventListener('change',capture);
  function move(delta){if(locked||nowMs()>=toDate(x.endAt).getTime())return;capture();i+=delta;persist();draw()}
  el('v27Prev').onclick=()=>move(-1);el('v27Next').onclick=()=>move(1);el('v27Finish').onclick=async()=>{if(!locked){capture();if(!await pakkomConfirm('Kirim dan kunci jawaban?'))return;lock()}sync(true)};el('v28Backup').onclick=backup;if(locked)lock();}
  var timer=setInterval(()=>{if(!active()){clearInterval(timer);window.removeEventListener('online',reconnect);return}var left=toDate(x.endAt).getTime()-nowMs();if(el('v27Time'))el('v27Time').textContent='Sisa waktu: '+Math.max(0,Math.ceil(left/1000))+' detik';if(left<=0&&!locked){lock();status('Waktu habis • menunggu konfirmasi server');if(!busy)sync(true)}else if(!busy&&Date.now()-last>=Math.max(locked?30000:syncDelay,retryDelay))sync(locked)},1000);

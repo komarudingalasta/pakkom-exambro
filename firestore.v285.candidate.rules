@@ -5,6 +5,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return request.auth != null
+        && request.auth.token.firebase.sign_in_provider != "anonymous"
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
         && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == "admin"
         && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
@@ -171,13 +172,16 @@ service cloud.firestore {
     function verifiedStudentId() {
       return get(/databases/$(database)/documents/studentIdentities/$(request.auth.uid)).data.studentId;
     }
-    function internalAccess(examId) {
+    function internalEligibility(examId) {
       let e = get(/databases/$(database)/documents/examPublic/$(examId)).data;
       let s = get(/databases/$(database)/documents/students/$(verifiedStudentId())).data;
       return s.active == true && s.approved == true
         && e.examType == 'internal' && e.active == true && e.archived == false
-        && s.classId in e.allowedClasses
-        && request.time >= e.startAt && request.time < e.endAt;
+        && s.classId in e.allowedClasses;
+    }
+    function internalAccess(examId) {
+      let e = get(/databases/$(database)/documents/examPublic/$(examId)).data;
+      return internalEligibility(examId) && request.time >= e.startAt && request.time < e.endAt;
     }
     match /internalExamSessions/{uid}/attempts/{examId} {
       allow read: if isAdmin() || (verifiedStudent() && request.auth.uid == uid);
@@ -205,8 +209,15 @@ service cloud.firestore {
           && !('completedAt' in request.resource.data))
           || (request.resource.data.status == 'completed'
             && request.resource.data.completedAt == request.time
-            && (internalAccess(examId) || request.resource.data.answers == resource.data.answers))));
+            && (internalAccess(examId) || (internalEligibility(examId)
+              && request.time >= get(/databases/$(database)/documents/examPublic/$(examId)).data.endAt
+              && request.resource.data.answers == resource.data.answers)))));
       allow delete: if isAdmin();
+    }
+
+    // Admin results query for the internal session collection group.
+    match /{path=**}/attempts/{attemptId} {
+      allow list: if isAdmin();
     }
 
     match /internalExamQuestions/{questionId} {

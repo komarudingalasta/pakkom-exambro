@@ -1,0 +1,4 @@
+project_id = "pakkom-exambro-dev"
+
+[functions.reset-student-password]
+verify_jwt = false
