@@ -62,6 +62,7 @@ jobs:
       - run: npx firebase emulators:exec --only auth,firestore --project demo-pakkom-v285 --config firebase.v285.test.json "deno test -A tests/reset-emulator.test.ts"
 
   browser-flow:
+    timeout-minutes: 12
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
