@@ -1189,7 +1189,7 @@ async function openVerifiedInternalExam(x){
  if(!qs.length||qs.length!==x.questionCount)throw Error('Paket soal tidak lengkap');
  if(auth.currentUser?.uid!==u.uid||state.student!==student)return;
 
- var answers=pair[0].data().answers||{},dirty={},i=0,busy=false,ended=false,locked=false,last=Date.now(),localOK=true;
+ var answers=pair[0].data().answers||{},dirty={},i=0,busy=false,ended=false,locked=false,last=Date.now(),localOK=true,syncDelay=120000+Math.floor(Math.random()*30001),retryDelay=0;
  var key='pakkom-draft-282:'+u.uid+':'+x.id;
  try{var d=JSON.parse(localStorage.getItem(key)||'null');if(d&&d.studentId===student.id){dirty=d.dirty||{};Object.keys(dirty).forEach(k=>{if(qs.some(q=>q.id===k))answers[k]=dirty[k];else delete dirty[k]});i=Math.min(qs.length-1,Math.max(0,Number(d.i)||0));locked=d.locked===true;}}catch(e){localOK=false}
  state.currentExam=x;
@@ -1202,13 +1202,13 @@ async function openVerifiedInternalExam(x){
  async function sync(finish){if(!active()||busy||(!finish&&!Object.keys(dirty).length))return;if(finish)lock();busy=true;last=Date.now();var snap=JSON.parse(JSON.stringify(dirty));status('Menyinkronkan jawaban…');
  try{await db.runTransaction(async tx=>{var d=await tx.get(ref);if(!d.exists)throw Error('Sesi tidak ditemukan');var old=d.data();if(old.status==='completed'){if(finish&&Object.keys(snap).every(k=>JSON.stringify((old.answers||{})[k])===JSON.stringify(snap[k])))return;throw Error('Sesi terkunci');}var patch={answers:Object.assign({},old.answers,snap),updatedAt:stamp()};if(finish){patch.status='completed';patch.completedAt=stamp()}tx.update(ref,patch)});
  Object.keys(snap).forEach(k=>{if(JSON.stringify(dirty[k])===JSON.stringify(snap[k]))delete dirty[k]});
- if(finish){ended=true;clearInterval(timer);try{localStorage.removeItem(key)}catch(_){}state.currentExam=null;await pakkomAlert('Jawaban diterima server. Ujian selesai.');return studentDashboard()}persist();status(Object.keys(dirty).length?'Tersimpan di perangkat • belum sinkron':'Jawaban tersimpan di server');
- }catch(e){status('Belum tersinkron: '+e.message+(localOK?' • draft tersimpan di perangkat':' • jangan tutup halaman'))}finally{busy=false}}
+ if(finish){ended=true;clearInterval(timer);try{localStorage.removeItem(key)}catch(_){}state.currentExam=null;await pakkomAlert('Jawaban diterima server. Ujian selesai.');return studentDashboard()}retryDelay=0;syncDelay=120000+Math.floor(Math.random()*30001);persist();status(Object.keys(dirty).length?'Tersimpan di perangkat • belum sinkron':'Jawaban tersimpan di server');
+ }catch(e){retryDelay=Math.min(300000,Math.max(30000,retryDelay*2));status('Belum tersinkron: '+e.message+(localOK?' • draft tersimpan di perangkat':' • jangan tutup halaman'))}finally{busy=false}}
  function draw(){if(!active())return;var q=qs[i];app.innerHTML='<div class="wrap"><div class="card"><h2>'+esc(x.name)+'</h2><p>Soal '+(i+1)+' / '+qs.length+'</p><p id="v27Time"></p><div id="v27Question">'+internalQuestionMarkup(q,answers[q.id])+'</div><p id="v27Status"></p><div class="row"><button class="btn gray" id="v27Prev" '+(i===0||x.allowBack===false?'disabled':'')+'>Sebelumnya</button><button class="btn" id="v27Next" '+(i===qs.length-1?'disabled':'')+'>Berikutnya</button></div><button class="btn block" id="v27Finish">Kirim jawaban</button><button class="btn outline block" id="v28Backup" hidden>Unduh cadangan untuk pengawas</button></div></div>';
  status(Object.keys(dirty).length?(localOK?'Tersimpan di perangkat • belum sinkron':'Draft belum tersimpan'):'Jawaban tersimpan di server');var root=el('v27Question');root.addEventListener('input',capture);root.addEventListener('change',capture);
  function move(delta){if(locked||nowMs()>=toDate(x.endAt).getTime())return;capture();i+=delta;persist();draw()}
  el('v27Prev').onclick=()=>move(-1);el('v27Next').onclick=()=>move(1);el('v27Finish').onclick=async()=>{if(busy)return;if(!locked){capture();if(!await pakkomConfirm('Kirim dan kunci jawaban?'))return}sync(true)};el('v28Backup').onclick=backup;if(locked)lock();}
- var timer=setInterval(()=>{if(!active()){clearInterval(timer);return}var left=toDate(x.endAt).getTime()-nowMs();if(el('v27Time'))el('v27Time').textContent='Sisa waktu: '+Math.max(0,Math.ceil(left/1000))+' detik';if(left<=0&&!locked){lock();status('Waktu habis • menunggu konfirmasi server');if(!busy)sync(true)}else if(!busy&&Date.now()-last>=60000)sync(locked)},1000);
+ var timer=setInterval(()=>{if(!active()){clearInterval(timer);return}var left=toDate(x.endAt).getTime()-nowMs();if(el('v27Time'))el('v27Time').textContent='Sisa waktu: '+Math.max(0,Math.ceil(left/1000))+' detik';if(left<=0&&!locked){lock();status('Waktu habis • menunggu konfirmasi server');if(!busy)sync(true)}else if(!busy&&Date.now()-last>=Math.max(locked?30000:syncDelay,retryDelay))sync(locked)},1000);
  draw();if(locked)sync(true);
 
  }catch(e){await pakkomAlert('Ujian belum dapat dibuka: '+e.message)}
