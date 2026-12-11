@@ -1214,6 +1214,7 @@ async function openVerifiedInternalExam(x){
    submissionId=saved.submissionId||null;
    dirty=saved.dirty||{};
    locked=saved.locked===true;
+   if(!saved.serverAnswers&&Object.keys(dirty).length)throw Error('Draft lama perlu pemeriksaan pengawas');
    if(saved.serverAnswers&&!answersMatch(saved.serverAnswers,answers)){
      var accepted=Object.keys(dirty).every(key=>JSON.stringify(dirty[key])===JSON.stringify(answers[key]));
      if(!accepted||(locked&&!answersMatch(saved.answers,answers)))throw Error('Konflik revision server; draft dipertahankan untuk pengawas');
@@ -1226,7 +1227,7 @@ async function openVerifiedInternalExam(x){
  function active(){return !ended&&state.currentExam===x&&auth.currentUser?.uid===u.uid}
  function status(t){if(active()&&el('v27Status'))el('v27Status').textContent=storageFailed?'Penyimpanan lokal gagal • jangan tutup halaman':t}
  function persist(){
- var snapshot=JSON.parse(JSON.stringify({studentId:student.id,uid:u.uid,examId:x.id,sessionId:String(started.toMillis()),answers:answers,dirty:dirty,i:i,locked:locked,serverRevision:serverRevision,serverAnswers:serverAnswers,submissionId:submissionId,deadline:toDate(x.endAt).getTime(),offlineSession:{version:1,exam:{id:x.id,name:x.name||'',subject:x.subject||'',startAt:toDate(x.startAt).getTime(),endAt:toDate(x.endAt).getTime(),questionCount:x.questionCount},questions:qs.map(q=>({id:q.id,order:q.order,type:q.type,question:q.question,options:q.options})),serverValidatedAt:nowMs(),deviceSavedAt:Date.now()}}));
+ var snapshot=JSON.parse(JSON.stringify({studentId:student.id,uid:u.uid,examId:x.id,sessionId:String(started.toMillis()),answers:answers,dirty:dirty,i:i,locked:locked,serverRevision:serverRevision,serverAnswers:serverAnswers,submissionId:submissionId,deadline:toDate(x.endAt).getTime()}));
  pending++;localOK=false;
  queue=queue.then(async()=>{if(storageFailed)throw Error('Draft conflict or storage failure');var result=await store.write(draftId,revision,snapshot);revision=result.revision;}).catch(e=>{storageFailed=true;status('Penyimpanan lokal gagal • jangan tutup halaman');}).finally(()=>{pending--;localOK=!storageFailed&&!pending;if(localOK)status(Object.keys(dirty).length||locked?'Tersimpan di perangkat • menunggu server':'Jawaban tersimpan di perangkat');});
  return queue;
