@@ -1,11 +1,9 @@
 # V28.5 Development checkpoint
 Branch: v28.5-offline-protection
-Code checkpoint: 2a75b552c4fe931ec52283f81b3a2b906e65c686
-QA workflow checkpoint: 26aa7a0d93469c2e4b15a926ddea1f1df0f6cc51
-
-Implemented: IndexedDB integration in verified exam flow; queued writes; local revision checks; locked snapshot protection; final snapshot comparison; session identity check; permanent retry stop; reconnect listener cleanup.
-Tests added: isolated IndexedDB identity, revision, locked snapshot, concurrent writes; CI syntax checks.
-QA status: NOT TESTED — workflow query returned no runs at checkpoint. No browser, Firebase or Supabase integration tests executed.
-Release blockers: server revision enforcement, safe legacy migration, offline boot/recovery, final submission persistence and reconciliation, secure Supabase backup, retention, admin monitoring, security rules and regression testing.
-Next: inspect CI runs and fix failures; audit Firestore rules and session migration; complete server revision protocol before enabling recovery or emergency backup.
-Production unchanged. No stable release or deployment authorized by this checkpoint.
+Implementation checkpoint: 33cf3616b3b10d389807a1730ce23a4d92753425
+Verified prior QA: run 48727213974, commit 3698c658b1a9e1d2967275fbfb255c543e4dbf7f; syntax PASS, 3 IndexedDB tests PASS, logs inspected.
+Changes: user-reported production rules baseline preserved under docs (contains unsafe legacy permissions; not a recommended deployment); candidate auto-lock requires original auth UID; emulator configuration demo-pakkom-v285 and 10 assertions added to CI.
+New emulator QA: pending verification. Candidate rules are NOT production-ready.
+Open critical/high: legacy login/password access, broad student/attempt/score/secret reads, anonymous ownership compatibility, server acknowledgement recovery, immutable submission metadata, offline boot and deadline review, Supabase authorization/reconciliation, browser integration and regression/load tests.
+All release gates remain incomplete. Production unchanged. Do not publish candidate rules or deploy development app to production.
+Next: inspect emulator job logs; fix failures; resolve legacy authentication and query dependencies before tightening remaining rules; test final submission recovery.
