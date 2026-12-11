@@ -1,5 +1,5 @@
 // Development candidate. No deployment until isolated integration tests pass.
-import { initializeApp, cert } from "npm:firebase-admin@13.4.0/app";
+import { initializeApp, cert, getApps } from "npm:firebase-admin@13.4.0/app";
 import { getAuth } from "npm:firebase-admin@13.4.0/auth";
 import { getFirestore } from "npm:firebase-admin@13.4.0/firestore";
 export function firebaseServices() {
@@ -8,7 +8,8 @@ export function firebaseServices() {
  if(!projectId||!raw) throw new Error("BACKEND_NOT_CONFIGURED");
  const credentials=JSON.parse(raw);
  if(credentials.project_id!==projectId) throw new Error("PROJECT_MISMATCH");
- const app=initializeApp({credential:cert(credentials),projectId});
+ const app=getApps().find(a=>a.name==='exambro-backend') ?? initializeApp({credential:cert(credentials),projectId},'exambro-backend');
+ if(app.options.projectId!==projectId) throw new Error('PROJECT_MISMATCH');
  return {auth:getAuth(app),db:getFirestore(app)};
 }
 export async function requireAdmin(req:Request, services:ReturnType<typeof firebaseServices>) {
