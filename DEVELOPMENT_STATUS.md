@@ -19,6 +19,7 @@ Tanggal 11 Desember 2026. Branch `v28.5-offline-protection`. Baseline terverifik
 | Reset Firebase emulator | PASS | Login dengan sandi lama ditolak, sandi baru diterima. Replay dan reset terpisah langsung sesudahnya tidak mengubah sandi. Audit, role, origin, mapping, dan rate limit diperiksa. |
 | Rules kandidat emulator | PASS | Isolasi sesi, kerahasiaan kunci internal, revision, penguncian final, dan batas waktu diperiksa. |
 | Kapasitas Firestore emulator | PASS | 147 dari 147 snapshot sesuai dengan satu ID dan revision akhir per sesi. |
+| Runner browser GitHub Actions | FAIL pada run awal | Run 48763538334 gagal saat instalasi karena Ubuntu 26.04 tidak didukung oleh Playwright 1.59.1. Job browser dipatok ke Ubuntu 24.04. |
 | Chromium dan WebKit | PASS | Desktop dan mobile simulasi lulus login admin/siswa, simpan offline, muat ulang setelah reconnect, finalisasi, pemulihan setelah respons submit hilang pada mobile, dan rekap admin. |
 | PIN, mode legacy, aturan akses penuh | BLOCKED | PIN masih diproses di klien. Akses baca legacy terhadap profil, upaya, hasil, dan rahasia ujian masih perlu dibatasi sekaligus menjaga akses akun lama. |
 | Boot saat offline penuh dan perangkat fisik | NOT TESTED | Aplikasi masih memerlukan verifikasi sesi online setelah boot. Android dan iPhone fisik belum diuji. |
