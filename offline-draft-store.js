@@ -32,7 +32,7 @@ async function write(id,expectedRevision,snapshot){
   req.onsuccess=()=>{
    const old=req.result,revision=old?old.revision:0;
    if(revision!==expectedRevision){failure=new Error('Draft revision conflict');tx.abort();return;}
-   if(old&&old.locked&&!snapshot.locked){failure=new Error('Draft locked');tx.abort();return;}
+   if(old&&old.locked&&(!snapshot.locked||JSON.stringify(old.answers)!==JSON.stringify(snapshot.answers))){failure=new Error('Draft locked');tx.abort();return;}
    try{saved={...snapshot,revision:revision+1,updatedAt:Date.now()};store.put(saved,id);}
    catch(e){failure=e;tx.abort();}
   };
