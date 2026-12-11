@@ -1231,7 +1231,18 @@ async function openVerifiedInternalExam(x){
  try{
  var identity=await db.collection('studentIdentities').doc(u.uid).get({source:'server'});
  if(!identity.exists||!identity.data().active||identity.data().studentId!==student.id)throw Error('Identitas ujian belum aktif');
+ var fresh=await db.collection('examPublic').doc(x.id).get({source:'server'});
+ if(!fresh.exists||fresh.data().examType!=='internal')throw Error('Ujian internal tidak ditemukan');
+ var expected=Number(fresh.data().questionCount);
  var ref=db.collection('internalExamSessions').doc(u.uid).collection('attempts').doc(x.id);
+ var existing=await ref.get({source:'server'});
+ var qs=[];
+ if(!existing.exists||existing.data().status!=='completed'){
+ var questionSnap=await db.collection('internalExamQuestions').where('examId','==',x.id).get({source:'server'});
+ qs=questionSnap.docs.map(d=>Object.assign({},d.data(),{id:d.id})).sort((a,b)=>Number(a.order)-Number(b.order));
+ if(!Number.isSafeInteger(expected)||expected<1||qs.length!==expected||qs.some((q,i)=>Number(q.order)!==i+1))throw Error('Paket soal tidak lengkap: '+qs.length+' soal diterima, '+(Number.isSafeInteger(expected)?expected:'jumlah tidak valid')+' tercatat. Hubungi admin untuk pemeriksaan paket.');
+ }
+ if(auth.currentUser?.uid!==u.uid||state.student!==student)return;
  var stamp=()=>firebase.firestore.FieldValue.serverTimestamp();
  await db.runTransaction(async tx=>{var d=await tx.get(ref);if(d.exists){if(!['in_progress','completed'].includes(d.data().status))throw Error('Status sesi tidak valid');return}tx.set(ref,{studentId:student.id,examId:x.id,status:'in_progress',answers:{},startedAt:stamp(),updatedAt:stamp()})});
  var sessionDoc=await ref.get({source:'server'}), sessionData=sessionDoc.data();
@@ -1247,9 +1258,8 @@ async function openVerifiedInternalExam(x){
    await pakkomAlert(verified?'Jawaban diterima server. Ujian selesai.':'Server mencatat ujian sudah selesai. Draft lokal tetap dipertahankan untuk pemeriksaan.');
    return studentDashboard();
  }
- var pair=[sessionDoc,await db.collection('internalExamQuestions').where('examId','==',x.id).get({source:'server'})];
- var qs=pair[1].docs.map(d=>Object.assign({},d.data(),{id:d.id})).sort((a,b)=>a.order-b.order);
- if(!qs.length||qs.length!==x.questionCount)throw Error('Paket soal tidak lengkap');
+ var pair=[sessionDoc];
+ if(!qs.length)throw Error('Status sesi berubah. Buka kembali ujian.');
  if(auth.currentUser?.uid!==u.uid||state.student!==student)return;
 
  var answers=pair[0].data().answers||{},dirty={},i=0,busy=false,ended=false,locked=false,last=Date.now(),localOK=true,syncDelay=120000+Math.floor(Math.random()*30001),retryDelay=0,permanentFailure=false;
