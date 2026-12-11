@@ -290,10 +290,17 @@ async function saveStudentPassword(){
  if(!oldp||!newp||!confirm)return msg('studentPassMsg','Semua kolom sandi wajib diisi.');
  if(newp.length<6)return msg('studentPassMsg','Sandi baru minimal 6 karakter.');
  if(newp!==confirm)return msg('studentPassMsg','Pengulangan sandi baru tidak sama.');
- var currentHash=state.student.passwordHash?String(state.student.passwordHash):'',oldOk=currentHash?(await sha256(oldp))===currentHash:String(state.student.password||'')===String(oldp);
- if(!oldOk)return msg('studentPassMsg','Sandi saat ini salah.');
  if(oldp===newp)return msg('studentPassMsg','Sandi baru harus berbeda dari sandi saat ini.');
- try{var h=await sha256(newp);await db.collection('students').doc(state.student.id).update({passwordHash:h,password:firebase.firestore.FieldValue.delete(),passwordUpdatedAt:firebase.firestore.FieldValue.serverTimestamp(),passwordAdminVisible:false});state.student.passwordHash=h;state.student.passwordAdminVisible=false;delete state.student.password;saveSession();await pakkomAlert('Sandi berhasil diganti. Gunakan sandi baru saat login berikutnya.');studentDashboard();}catch(e){msg('studentPassMsg','Sandi gagal diganti: '+(e.code||e.message));}
+ var user=auth.currentUser;
+ if(!user||user.isAnonymous||!user.email)return msg('studentPassMsg','Penggantian sandi akun lama harus melalui admin.');
+ try{
+ var identity=await db.collection('studentIdentities').doc(user.uid).get({source:'server'});
+ if(!identity.exists||identity.data().active!==true||identity.data().studentId!==state.student.id)throw Error('Identitas akun tidak sesuai');
+ await user.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(user.email,oldp));
+ await user.updatePassword(newp);
+ await pakkomAlert('Sandi akun berhasil diganti.');
+ return studentDashboard();
+ }catch(e){return msg('studentPassMsg','Sandi gagal diganti. Periksa sandi saat ini atau hubungi admin.');}
 }
 
 async function examPin(id){
