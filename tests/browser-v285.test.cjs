@@ -66,7 +66,7 @@ test('browser login, offline local answer, reload online and final submit', {tim
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8180');
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, '127.0.0.1:9099');
   const env = await initializeTestEnvironment({
-    projectId: project, firestore: {rules: readFileSync(join(root, 'firestore.v285.candidate.rules'), 'utf8')},
+    projectId: project, firestore: {rules: readFileSync(join(root, 'docs/firestore.production-baseline.rules'), 'utf8')},
   });
   const server = await startFixture();
   try {
@@ -148,7 +148,7 @@ test('browser login, offline local answer, reload online and final submit', {tim
             if (format === 'mobile') {
               committed = new Promise((resolve, reject) => {
                 void page.route('**/documents:commit', async route => {
-                  if (!route.request().postData()?.includes('submissionId')) return route.fallback();
+                  if (!route.request().postData()?.includes('completedAt')) return route.fallback();
                   try {
                     const response = await route.fetch();
                     assert.equal(response.status(), 200);
@@ -180,7 +180,8 @@ test('browser login, offline local answer, reload online and final submit', {tim
               const final = (await getDoc(doc(c.firestore(), 'internalExamSessions', uid, 'attempts', exam))).data();
               assert.equal(final.status, 'completed');
               assert.deepEqual(final.answers, {[question]: 1});
-              assert.match(final.submissionId, /^[a-f0-9-]{36}$/);
+              assert.ok(final.completedAt);
+              assert.equal(final.submissionId, undefined);
             });
           } finally {
             await browser.close();
@@ -189,7 +190,8 @@ test('browser login, offline local answer, reload online and final submit', {tim
       }
     }
   } finally {
-    server.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
     await env.cleanup();
   }
 });
