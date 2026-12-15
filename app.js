@@ -1334,7 +1334,6 @@ async function openVerifiedInternalExam(x){
  }catch(e){await pakkomAlert('Ujian belum dapat dibuka: '+e.message)}
 }
 
-})();
 
 async function apkCodesAdmin(){
  if(!(await isAdmin()))return adminLogin();
@@ -1433,3 +1432,4 @@ async function apkCodesAdmin(){
  };
  await refresh();
 }
+})();
