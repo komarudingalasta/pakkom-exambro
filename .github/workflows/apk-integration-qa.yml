@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   contract:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,7 +16,7 @@ jobs:
       - run: node --check app.js
       - run: node --check apk-entry.js
       - run: node --check apk-preview.js
-      - run: node --test tests/apk-access-code.test.cjs
+      - run: node --test tests/apk-access-code.test.cjs tests/offline-emergency.test.cjs
       - name: Verify IndexedDB recovery and 60 synthetic students
         run: |
           npm install --no-save --package-lock=false playwright@1.56.1

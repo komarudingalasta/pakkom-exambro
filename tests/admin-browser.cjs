@@ -43,7 +43,7 @@ test('admin opens APK menu and creates, copies, disables and enables a code usin
  await page.addInitScript(fakeFirebase);
  await page.route('**/*',route=>{
   const url=new URL(route.request().url());
-  const local=['/index.html','/app.js','/style.css','/apk-access-code.js','/offline-draft-store.js'];
+  const local=['/index.html','/app.js','/style.css','/apk-access-code.js','/offline-draft-store.js','/emergency-backup.js'];
   if(url.origin==='https://test.invalid' && local.includes(url.pathname))
    return route.fulfill({path:path.join(__dirname,'..',url.pathname)});
   return route.fulfill({status:200,body:''});
