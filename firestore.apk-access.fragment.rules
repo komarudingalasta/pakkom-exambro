@@ -1,0 +1,25 @@
+// Merge inside existing /databases/{database}/documents match.
+// Requires existing trusted isAdmin() helper. NOT a standalone rules file.
+// Do not deploy before emulator and production rules review.
+match /apkAccessCodes/{code} {
+  function validRecord() {
+    let d = request.resource.data;
+    return code.matches('^[A-Z0-9]{6}$')
+      && d.keys().hasOnly(['code','url','title','startAt','endAt','active'])
+      && d.code == code && d.url is string && d.url.size() <= 2048
+      && d.url.matches('^https://.+') && d.title is string
+      && d.title.size() > 0 && d.title.size() <= 120
+      && d.startAt is int && d.endAt is int && d.startAt < d.endAt
+      && d.active is bool;
+  }
+  allow get: if isAdmin() || (request.auth != null
+    && resource.data.active == true
+    && request.time.toMillis() >= resource.data.startAt
+    && request.time.toMillis() < resource.data.endAt);
+  allow list: if isAdmin();
+  allow create: if isAdmin() && validRecord();
+  allow update: if isAdmin() && validRecord()
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active'])
+    && request.resource.data.active == false;
+  allow delete: if false;
+}
