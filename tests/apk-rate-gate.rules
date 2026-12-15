@@ -6,7 +6,7 @@ service cloud.firestore {
    let p = /databases/$(database)/documents/apkCodeAttempts/$(request.auth.uid);
    return exists(p) && get(p).data.code == code
      && request.time >= get(p).data.at
-     && request.time < get(p).data.at + duration.value(30,'s');
+     && request.time < get(p).data.at + duration.value(30, 's');
   }
   match /apkCodeAttempts/{uid} {
    function valid(){return signedIn() && request.auth.uid == uid
@@ -19,8 +19,8 @@ service cloud.firestore {
   }
   match /apkAccessCodes/{code} {
    allow get: if signedIn() && gate(code) && resource.data.active == true
-    && request.time >= timestamp.value(resource.data.startAt)
-    && request.time < timestamp.value(resource.data.endAt);
+    && request.time.toMillis() >= resource.data.startAt
+    && request.time.toMillis() < resource.data.endAt;
    allow list, write: if false;
   }
  }
