@@ -1272,7 +1272,7 @@ async function openVerifiedInternalExam(x){
  // Legacy drafts lack a verified session ID. Preserve them without automatic replay.
  var legacyPending=false;try{legacyPending=localStorage.getItem(key)!==null}catch(e){}
  var serverAnswers=JSON.parse(JSON.stringify(answers));
- var revision=0,serverRevision=0,submissionId=null,queue=Promise.resolve(),storageFailed=false,pending=0;
+ var inFlight=null,revision=0,serverRevision=0,submissionId=null,queue=Promise.resolve(),storageFailed=false,pending=0;
  if(saved){
    revision=saved.revision;
    submissionId=saved.submissionId||null;
@@ -1280,10 +1280,19 @@ async function openVerifiedInternalExam(x){
    locked=saved.locked===true;
    if(!saved.serverAnswers&&Object.keys(dirty).length)throw Error('Draft lama perlu pemeriksaan pengawas');
    if(saved.serverAnswers&&!answersMatch(saved.serverAnswers,answers)){
-     var accepted=Object.keys(dirty).every(key=>JSON.stringify(dirty[key])===JSON.stringify(answers[key]));
-     if(!accepted||(locked&&!answersMatch(saved.answers,answers)))throw Error('Konflik revision server; draft dipertahankan untuk pengawas');
-     dirty={};
+     // A crash can occur after Firestore commits A, while a newer B is already on disk.
+     // Only rebase on the exact pending write. Preserve edits made during that write.
+     if(saved.inFlight && answersMatch(Object.assign({},saved.serverAnswers,saved.inFlight),answers)){
+       for(const k of Object.keys(saved.inFlight)){
+         if(JSON.stringify(dirty[k])===JSON.stringify(saved.inFlight[k]))delete dirty[k];
+       }
+     }else{
+       var accepted=Object.keys(dirty).every(key=>JSON.stringify(dirty[key])===JSON.stringify(answers[key]));
+       if(!accepted)throw Error('Konflik revision server; draft dipertahankan untuk pengawas');
+       dirty={};
+     }
    }
+   if(locked&&!answersMatch(saved.answers,Object.assign({},answers,dirty)))throw Error('Konflik snapshot akhir; draft dipertahankan untuk pengawas');
    answers=locked?saved.answers:Object.assign({},answers,dirty);
    i=Math.min(qs.length-1,Math.max(0,Number(saved.i)||0));
  }
@@ -1291,7 +1300,7 @@ async function openVerifiedInternalExam(x){
  function active(){return !ended&&state.currentExam===x&&auth.currentUser?.uid===u.uid}
  function status(t){if(active()&&el('v27Status'))el('v27Status').textContent=storageFailed?'Penyimpanan lokal gagal • jangan tutup halaman':t}
  function persist(){
- var snapshot=JSON.parse(JSON.stringify({studentId:student.id,uid:u.uid,examId:x.id,sessionId:String(started.toMillis()),answers:answers,dirty:dirty,i:i,locked:locked,serverRevision:serverRevision,serverAnswers:serverAnswers,submissionId:submissionId,deadline:toDate(x.endAt).getTime()}));
+ var snapshot=JSON.parse(JSON.stringify({studentId:student.id,uid:u.uid,examId:x.id,sessionId:String(started.toMillis()),answers:answers,dirty:dirty,i:i,locked:locked,serverRevision:serverRevision,serverAnswers:serverAnswers,inFlight:inFlight,submissionId:submissionId,deadline:toDate(x.endAt).getTime()}));
  pending++;localOK=false;
  queue=queue.then(async()=>{if(storageFailed)throw Error('Draft conflict or storage failure');var result=await store.write(draftId,revision,snapshot);revision=result.revision;}).catch(e=>{storageFailed=true;status('Penyimpanan lokal gagal • jangan tutup halaman');}).finally(()=>{pending--;localOK=!storageFailed&&!pending;if(localOK)status(Object.keys(dirty).length||locked?'Tersimpan di perangkat • menunggu server':'Jawaban tersimpan di perangkat');});
  return queue;
@@ -1301,11 +1310,15 @@ async function openVerifiedInternalExam(x){
  function capture(){if(locked||nowMs()>=toDate(x.endAt).getTime())return;var root=el('v27Question');if(!root)return;var q=qs[i],v=readInternalAnswer(root,q);if(v===undefined||JSON.stringify(v)===JSON.stringify(answers[q.id]))return;var next=Object.assign({},answers,{[q.id]:v});if(new TextEncoder().encode(JSON.stringify(next)).length>600000){status('Jawaban terlalu besar');return}answers=next;dirty[q.id]=v;status('Menyimpan ke perangkat…');persist()}
  async function backup(){if(!locked)return;await queue;var data={format:'pakkom-emergency-v1',uid:u.uid,studentId:student.id,examId:x.id,sessionId:String(started.toMillis()),submissionId:submissionId,serverRevision:serverRevision,localRevision:revision,deadline:toDate(x.endAt).getTime(),answers:answers,unsynced:dirty,exportedAt:new Date().toISOString()};var url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));var link=document.createElement('a');link.href=url;link.download='Cadangan_Ujian_'+String(student.nis||student.id).replace(/[^a-z0-9_-]/gi,'_')+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  function lock(){if(!locked||!submissionId){locked=true;submissionId=submissionId||crypto.randomUUID();persist();}var root=el('v27Question');if(root)root.querySelectorAll('input,textarea,select,button').forEach(c=>c.disabled=true);['v27Prev','v27Next'].forEach(k=>{if(el(k))el(k).disabled=true});if(el('v27Finish'))el('v27Finish').textContent='Coba kirim ulang';document.querySelectorAll('[data-v285-nav]').forEach(b=>b.disabled=true);if(el('v28Backup'))el('v28Backup').hidden=false}
- async function sync(finish){if(!active()||busy||permanentFailure||(!finish&&!Object.keys(dirty).length))return;if(finish)lock();busy=true;await queue;if(storageFailed||!active()||navigator.onLine===false){busy=false;last=Date.now();if(!storageFailed)status('Tersimpan di perangkat • menunggu koneksi');return}last=Date.now();var snap=JSON.parse(JSON.stringify(dirty)),finalSnapshot=finish?JSON.parse(JSON.stringify(answers)):null;status('Menyinkronkan jawaban…');
+ async function sync(finish){if(!active()||busy||permanentFailure||(!finish&&!Object.keys(dirty).length))return;if(finish)lock();busy=true;await queue;if(storageFailed||!active()||navigator.onLine===false){busy=false;last=Date.now();if(!storageFailed)status('Tersimpan di perangkat • menunggu koneksi');return}last=Date.now();var snap=JSON.parse(JSON.stringify(dirty)),finalSnapshot=finish?JSON.parse(JSON.stringify(answers)):null;inFlight=snap;status('Menyinkronkan jawaban…');
  try{var acknowledgedRevision=await db.runTransaction(async tx=>{var d=await tx.get(ref);if(!d.exists)throw Error('Sesi tidak ditemukan');var old=d.data();if(old.studentId!==student.id||old.examId!==x.id||!old.startedAt||old.startedAt.toMillis()!==started.toMillis())throw Error('Identitas sesi berubah');if(old.status==='completed'){if(finish&&answersMatch(finalSnapshot,old.answers))return old.answers||{};throw Error('Sesi terkunci');}if(!answersMatch(old.answers||{},serverAnswers))throw Error('Konflik revision server');var patch={answers:Object.assign({},old.answers,snap),updatedAt:stamp()};if(finish){if(!answersMatch(finalSnapshot,patch.answers))throw Error('Konflik snapshot akhir');patch.status='completed';patch.completedAt=stamp()}tx.update(ref,patch);return patch.answers});
- serverAnswers=acknowledgedRevision;Object.keys(snap).forEach(k=>{if(JSON.stringify(dirty[k])===JSON.stringify(snap[k]))delete dirty[k]});
+ inFlight=null;serverAnswers=acknowledgedRevision;Object.keys(snap).forEach(k=>{if(JSON.stringify(dirty[k])===JSON.stringify(snap[k]))delete dirty[k]});
  if(finish){await persist();ended=true;clearInterval(timer);window.removeEventListener('online',reconnect);state.currentExam=null;await pakkomAlert('Jawaban diterima server. Ujian selesai.');return studentDashboard()}retryDelay=0;syncDelay=120000+Math.floor(Math.random()*30001);await persist();if(!storageFailed)status(Object.keys(dirty).length?'Tersimpan di perangkat • belum sinkron':'Jawaban tersimpan di server');
- }catch(e){permanentFailure=['permission-denied','unauthenticated','invalid-argument'].includes(e.code)||/Identitas sesi berubah|Sesi terkunci|Konflik snapshot akhir|Konflik revision server|Sesi tidak ditemukan/.test(e.message);retryDelay=Math.min(300000,Math.max(30000,retryDelay*2)+Math.floor(Math.random()*5000));status('Belum tersinkron: '+e.message+(localOK?' • draft tersimpan di perangkat':' • jangan tutup halaman'))}finally{busy=false}}
+ }catch(e){permanentFailure=['permission-denied','unauthenticated','invalid-argument'].includes(e.code)||/Identitas sesi berubah|Sesi terkunci|Konflik snapshot akhir|Konflik revision server|Sesi tidak ditemukan/.test(e.message);retryDelay=Math.min(300000,Math.max(30000,retryDelay*2)+Math.floor(Math.random()*5000));status('Belum tersinkron: '+e.message+(localOK?' • draft tersimpan di perangkat':' • jangan tutup halaman'))}finally{
+   busy=false;
+   // A submit or deadline during autosave must not wait for the next retry window.
+   if(!finish&&locked&&!retryDelay&&!permanentFailure&&!storageFailed&&active())sync(true);
+ }}
  function timeLabel(ms){var n=Math.max(0,Math.ceil(ms/1000));return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(v=>String(v).padStart(2,'0')).join(':')}
  function answered(q){var v=answers[q.id];return v!==undefined&&v!==null&&(typeof v!=='string'||v.trim()!=='')&&(!Array.isArray(v)||v.length>0);}
  function progress(){var n=qs.filter(answered).length;if(el('v285Progress'))el('v285Progress').textContent=n+' / '+qs.length+' terjawab';if(el('v285Bar'))el('v285Bar').value=n;document.querySelectorAll('[data-v285-nav]').forEach(b=>b.classList.toggle('answered',answered(qs[Number(b.dataset.v285Nav)])));}
