@@ -34,7 +34,7 @@ function fakeFirebase(){
 }
 
 test('admin opens APK menu and creates, copies, disables and enables a code using simulated Firestore',async t=>{
- const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'});
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
  t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:390,height:844},permissions:['clipboard-read','clipboard-write']});
  page.setDefaultTimeout(4000);
