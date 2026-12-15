@@ -1,0 +1,18 @@
+name: APK Integration QA
+on:
+  push:
+    branches: [v28.7-apk-integration]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check app.js
+      - run: node --check apk-entry.js
+      - run: node --test tests/apk-access-code.test.cjs
