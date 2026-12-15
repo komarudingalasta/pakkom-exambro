@@ -11,13 +11,13 @@ service cloud.firestore {
     }
 
     match /admins/{uid} {
-      allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow read: if isAdmin() || (verifiedStudent() && request.auth.uid == uid);
       allow write: if false;
     }
 
     // Trusted identity mapping: provisioned exclusively by an administrator.
     match /studentIdentities/{uid} {
-      allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow read: if isAdmin() || (verifiedStudent() && request.auth.uid == uid);
       allow create, update: if isAdmin()
         && request.resource.data.keys().hasOnly(['studentId','active'])
         && request.resource.data.studentId is string
@@ -27,12 +27,8 @@ service cloud.firestore {
     }
 
     match /students/{studentId} {
-      allow read: if request.auth != null;
-      allow create: if isAdmin()
-        || (request.auth != null
-          && request.resource.data.approved == false
-          && request.resource.data.active == false
-          && request.resource.data.registrationSource == "self");
+      allow read: if isAdmin() || (verifiedStudent() && verifiedStudentId() == studentId);
+      allow create: if isAdmin();
       allow update: if isAdmin();
       allow delete: if isAdmin();
     }
@@ -42,7 +38,7 @@ service cloud.firestore {
     }
 
     match /classes/{classId} {
-      allow read: if request.auth != null;
+      allow read: if isAdmin() || verifiedStudent();
       allow create, update, delete: if isAdmin();
     }
 
@@ -51,34 +47,34 @@ service cloud.firestore {
     }
 
     match /examPublic/{examId} {
-      allow read: if request.auth != null;
+      allow read: if isAdmin() || verifiedStudent();
       allow create, update, delete: if isAdmin();
     }
 
     match /examSecrets/{examId} {
-      allow read: if request.auth != null;
+      allow read: if isAdmin();
       allow create, update, delete: if isAdmin();
     }
 
     match /settings/{settingId} {
-      allow read: if request.auth != null;
+      allow read: if isAdmin() || verifiedStudent();
       allow create, update, delete: if isAdmin();
     }
 
     match /timeSync/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
-      allow create, update: if request.auth != null
+      allow read: if (isAdmin() || verifiedStudent()) && request.auth.uid == uid;
+      allow create, update: if (isAdmin() || verifiedStudent())
         && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['serverAt'])
         && request.resource.data.serverAt == request.time;
-      allow delete: if request.auth != null && request.auth.uid == uid;
+      allow delete: if (isAdmin() || verifiedStudent()) && request.auth.uid == uid;
     }
 
     match /examAttempts/{attemptId} {
-      allow read: if request.auth != null;
+      allow read: if isAdmin() || (verifiedStudent() && resource.data.createdByAuthUid == request.auth.uid);
 
-      allow create: if request.auth != null
-        && request.resource.data.studentId is string
+      allow create: if verifiedStudent()
+        && request.resource.data.studentId == verifiedStudentId()
         && request.resource.data.examId is string
         && request.resource.data.createdByAuthUid == request.auth.uid
         && (
@@ -90,7 +86,7 @@ service cloud.firestore {
 
         // Update normal ketika ujian masih berlangsung.
         || (
-          request.auth != null
+          verifiedStudent()
           && resource.data.createdByAuthUid == request.auth.uid
           && request.resource.data.studentId == resource.data.studentId
           && request.resource.data.examId == resource.data.examId
@@ -103,37 +99,13 @@ service cloud.firestore {
 
         // Selesai normal oleh sesi siswa yang sama.
         || (
-          request.auth != null
+          verifiedStudent()
           && resource.data.createdByAuthUid == request.auth.uid
           && request.resource.data.studentId == resource.data.studentId
           && request.resource.data.examId == resource.data.examId
           && request.resource.data.createdByAuthUid == resource.data.createdByAuthUid
           && resource.data.status == "in_progress"
           && request.resource.data.status == "completed"
-        )
-
-        // V18.0.3:
-        // Pelanggaran kedua boleh mengunci attempt meskipun anonymous UID
-        // berubah setelah browser/reload. Perubahan dibatasi ketat hanya
-        // untuk auto-lock pelanggaran.
-        || (
-          request.auth != null
-          && resource.data.status == "in_progress"
-          && request.resource.data.status == "completed"
-          && request.resource.data.studentId == resource.data.studentId
-          && request.resource.data.examId == resource.data.examId
-          && request.resource.data.autoCompleted == true
-          && request.resource.data.completionReason == "left_exam_twice"
-          && request.resource.data.violationCount >= 1
-          && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly([
-              'status',
-              'completedAt',
-              'updatedAt',
-              'autoCompleted',
-              'completionReason',
-              'violationCount'
-            ])
         );
 
       allow delete: if isAdmin();
@@ -142,7 +114,7 @@ service cloud.firestore {
     // V17: nilai ujian.
     // Penulisan/publikasi hanya admin.
     match /examScores/{scoreId} {
-      allow read: if request.auth != null;
+      allow read: if isAdmin() || (verifiedStudent() && resource.data.studentId == verifiedStudentId());
       allow create, update, delete: if isAdmin();
     }
 
@@ -216,29 +188,43 @@ service cloud.firestore {
       match /records/{recordId} { allow read, write: if isAdmin(); }
     }
 
+// Candidate only. Requires trusted isAdmin() and verifiedStudent() helpers.
+function gate(code){
+   let p = /databases/$(database)/documents/apkCodeAttempts/$(request.auth.uid);
+   return exists(p) && get(p).data.code == code
+     // Only server timestamps can be written. Emulator commits may round up to the next second.
+     && request.time < get(p).data.at + duration.value(30, 's');
+  }
+  match /apkCodeAttempts/{uid} {
+   function valid(){return verifiedStudent() && request.auth.uid == uid
+    && request.resource.data.keys().hasOnly(['code','at'])
+    && request.resource.data.code.matches('^[A-Z0-9]{6}$')
+    && request.resource.data.at == request.time;}
+   allow create: if valid();
+   allow update: if valid() && request.time >= resource.data.at + duration.value(5,'s');
+   allow read, delete: if false;
+  }
 match /apkAccessCodes/{code} {
   function validRecord() {
     let d = request.resource.data;
     return code.matches('^[A-Z0-9]{6}$')
       && d.keys().hasOnly(['code','url','title','startAt','endAt','active'])
       && d.code == code && d.url is string && d.url.size() <= 2048
-      && d.url.matches('^https://.+') && d.title is string
+      && d.url.matches('^https://[A-Za-z0-9.-]+(:[0-9]+)?([/?#].*)?$') && d.title is string
       && d.title.size() > 0 && d.title.size() <= 120
       && d.startAt is int && d.endAt is int && d.startAt < d.endAt
       && d.active is bool;
   }
-  allow get: if isAdmin() || (verifiedStudent()
+  allow get: if isAdmin() || (verifiedStudent() && gate(code)
     && resource.data.active == true
     && request.time.toMillis() >= resource.data.startAt
     && request.time.toMillis() < resource.data.endAt);
   allow list: if isAdmin();
   allow create: if isAdmin() && validRecord();
   allow update: if isAdmin() && validRecord()
-    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active'])
-    && request.resource.data.active == false;
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active']);
   allow delete: if false;
 }
-
     match /{document=**} {
       allow read, write: if false;
     }

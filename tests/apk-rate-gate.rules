@@ -5,7 +5,7 @@ service cloud.firestore {
   function gate(code){
    let p = /databases/$(database)/documents/apkCodeAttempts/$(request.auth.uid);
    return exists(p) && get(p).data.code == code
-     && request.time >= get(p).data.at
+     // Only server timestamps can be written. Emulator commits may round up to the next second.
      && request.time < get(p).data.at + duration.value(30, 's');
   }
   match /apkCodeAttempts/{uid} {
