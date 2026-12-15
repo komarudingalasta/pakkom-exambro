@@ -19,8 +19,8 @@ service cloud.firestore {
   }
   match /apkAccessCodes/{code} {
    allow get: if signedIn() && gate(code) && resource.data.active == true
-    && request.time.toMillis() >= resource.data.startAt
-    && request.time.toMillis() < resource.data.endAt;
+    && request.time >= timestamp.value(resource.data.startAt)
+    && request.time < timestamp.value(resource.data.endAt);
    allow list, write: if false;
   }
  }
