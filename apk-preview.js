@@ -39,7 +39,7 @@
     report(code === "MTK926", messages[code] || "Kode tidak ditemukan.");
   });
   byId("reset").onclick = () => {
-    form.reset();
+    HTMLFormElement.prototype.reset.call(form);
     refresh();
     byId("code").focus();
   };
