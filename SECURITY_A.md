@@ -1,0 +1,9 @@
+# Kandidat keamanan APK
+
+Jangan deploy. Audit ini membandingkan berkas Git, tanpa akses ke rules yang benar-benar terpasang. Pada firestore.rules sesi anonim memenuhi syarat baca students, classes, examPublic, examSecrets, settings, examAttempts, examScores dan akses timeSync sendiri. Registrasi mandiri dan perubahan attempt tertentu termasuk auto-lock lintas UID juga berisiko. Audit ulang alur Web sebelum menerapkan kandidat karena registrasi, kueri daftar, penilaian dan login lama dapat terputus.
+
+Kandidat tests/firestore.apk-integrated.rules menolak anonim pada semua koleksi. Siswa harus memakai akun password dengan studentIdentities aktif dari admin. Data siswa, nilai dan attempt dibatasi menurut identitas. examSecrets hanya untuk admin. Validasi lagi isi metadata publik dan kompatibilitas UI. Jangan deploy fixture yang menyederhanakan identitas.
+
+Server menerima kode enam karakter dan serverTimestamp di dokumen percobaan milik UID siswa. Setelah itu hanya kode tersebut dapat dibaca selama 30 detik bila aktif dalam interval [startAt,endAt). Percobaan berikutnya menunggu 5 detik. Akses ulang kode yang sama tetap bisa menghabiskan kuota. Satu validasi memakai satu tulis, satu baca langsung dan bacaan tambahan untuk evaluasi rules, termasuk jika ditolak. Pembatasan ini tidak melindungi dari banyak akun terverifikasi atau banjir permintaan. Tanpa login, diperlukan resolver tepercaya dengan pembatasan agregat, verifikasi klien, dan pemantauan biaya. Jangan membuka akses anonim langsung.
+
+Emulator 1.19.8 dapat menyimpan serverTimestamp pada detik berikutnya sehingga pembacaan langsung gagal pada syarat waktu minimum. Hanya server yang menentukan timestamp, sehingga gate cukup memeriksa batas akhir. Cooldown tetap dihitung dari timestamp tersimpan. Uji dijalankan secara serial pada demo-pakkom-apk karena setiap suite mengatur ulang data dan rules emulator.
