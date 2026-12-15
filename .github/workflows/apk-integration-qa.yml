@@ -15,4 +15,5 @@ jobs:
           node-version: '22'
       - run: node --check app.js
       - run: node --check apk-entry.js
+      - run: node --check apk-preview.js
       - run: node --test tests/apk-access-code.test.cjs
