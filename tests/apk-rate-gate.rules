@@ -1,0 +1,27 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signedIn(){return request.auth != null;}
+  function gate(code){
+   let p = /databases/$(database)/documents/apkCodeAttempts/$(request.auth.uid);
+   return exists(p) && get(p).data.code == code
+     && request.time >= get(p).data.at
+     && request.time < get(p).data.at + duration.value(30,'s');
+  }
+  match /apkCodeAttempts/{uid} {
+   function valid(){return signedIn() && request.auth.uid == uid
+    && request.resource.data.keys().hasOnly(['code','at'])
+    && request.resource.data.code.matches('^[A-Z0-9]{6}$')
+    && request.resource.data.at == request.time;}
+   allow create: if valid();
+   allow update: if valid() && request.time >= resource.data.at + duration.value(5,'s');
+   allow read, delete: if false;
+  }
+  match /apkAccessCodes/{code} {
+   allow get: if signedIn() && gate(code) && resource.data.active == true
+    && request.time.toMillis() >= resource.data.startAt
+    && request.time.toMillis() < resource.data.endAt;
+   allow list, write: if false;
+  }
+ }
+}
