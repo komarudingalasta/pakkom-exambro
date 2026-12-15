@@ -1325,15 +1325,98 @@ async function openVerifiedInternalExam(x){
 
 async function apkCodesAdmin(){
  if(!(await isAdmin()))return adminLogin();
- top('Kode Akses APK', '<main class="wrap"><section class="card"><h2>Buat kode akses</h2><label>Nama ujian<input id="apkTitle" class="input"></label><label>Link HTTPS<input id="apkUrl" class="input" type="url"></label><label>Mulai<input id="apkStart" class="input" type="datetime-local"></label><label>Selesai<input id="apkEnd" class="input" type="datetime-local"></label><button id="apkCreate" class="btn">Buat kode</button><p id="apkMessage" role="status"></p></section><section class="card"><h2>Kode terdaftar</h2><div id="apkList"></div></section></main>',()=>v21Hub('exam'),'Ujian');
- const col=db.collection('apkAccessCodes'), list=el('apkList'), message=el('apkMessage'), button=el('apkCreate');
- async function refresh(){
-  list.textContent='Memuat…';
-  try{const snap=await col.orderBy('endAt','desc').limit(100).get({source:'server'});list.textContent='';
-   snap.forEach(doc=>{const d=doc.data(), row=document.createElement('div'), label=document.createElement('p'), revoke=document.createElement('button');label.textContent=doc.id+' — '+d.title+' — '+(d.active?'Aktif':'Nonaktif');row.append(label);revoke.className='btn';revoke.textContent='Nonaktifkan';revoke.disabled=!d.active;revoke.onclick=async()=>{revoke.disabled=true;try{if(!await isAdmin())throw Error('Akses admin diperlukan');await doc.ref.update({active:false});await refresh();}catch(e){message.textContent='Gagal menonaktifkan: '+e.message;revoke.disabled=false;}};row.append(revoke);list.append(row);});
-   if(snap.empty)list.textContent='Belum ada kode.';
-  }catch(e){list.textContent='Kode belum dapat dimuat: '+e.message;}
+ top('Kode Akses APK', `<main class="wrap">
+ <section class="card"><h2>Buat kode akses</h2>
+ <form id="apkForm">
+ <label>Nama ujian<input id="apkTitle" class="input" required maxlength="120"></label>
+ <label>Link HTTPS<input id="apkUrl" class="input" required type="url" maxlength="2048" placeholder="https://"></label>
+ <div class="grid">
+ <label>Mulai<input id="apkStart" class="input" required type="datetime-local"></label>
+ <label>Selesai<input id="apkEnd" class="input" required type="datetime-local"></label>
+ </div><p class="muted">Zona waktu perangkat • Jadwal akses diperiksa oleh server.</p>
+ <button id="apkCreate" class="btn">Buat kode baru</button></form>
+ <p id="apkMessage" role="status"></p></section>
+ <section class="card"><h2>Riwayat kode</h2>
+ <button id="apkRefresh" class="btn">Perbarui status</button>
+ <div id="apkList" aria-live="polite"></div>
+ <button id="apkMore" class="btn" hidden>Muat lainnya</button></section>
+ </main>`,()=>v21Hub('exam'),'Ujian');
+ const col=db.collection('apkAccessCodes'), list=el('apkList'), message=el('apkMessage');
+ const button=el('apkCreate'), more=el('apkMore'), reload=el('apkRefresh');
+ const records=new Map(), api=PakKomApkAccess;
+ let cursor, generation=0;
+ function render(){
+  const now=nowMs();
+  list.replaceChildren();
+  for(const state of ['Aktif','Terjadwal','Kedaluwarsa','Nonaktif']){
+   const section=document.createElement('section'), heading=document.createElement('h3');
+   section.append(heading);
+   let count=0;
+   for(const doc of records.values()){
+    const d=doc.data();
+    if(api.statusAt(d,now)!==state)continue;
+    count++;
+    const row=document.createElement('article'), label=document.createElement('strong'), dates=document.createElement('p');
+    row.className='card';
+    row.style.overflowWrap='anywhere';
+    label.textContent=doc.id+' • '+d.title;
+    dates.textContent=[d.startAt,d.endAt].map(t=>new Date(t).toLocaleString('id-ID')).join(' – ');
+    const copy=document.createElement('button'), toggle=document.createElement('button');
+    copy.className=toggle.className='btn';
+    copy.textContent='Salin kode';
+    copy.onclick=async()=>{
+     try{await navigator.clipboard.writeText(doc.id);copy.textContent='Tersalin';}
+     catch{window.prompt('Salin kode berikut',doc.id);}
+    };
+    toggle.textContent=d.active?'Nonaktifkan':'Aktifkan';
+    toggle.disabled=!d.active && now>=d.endAt;
+    toggle.onclick=async()=>{
+     toggle.disabled=true;
+     try{
+      await db.runTransaction(async tx=>{
+       const latest=await tx.get(doc.ref);
+       if(!latest.exists || latest.data().active!==d.active)throw Error('Status berubah. Perbarui daftar.');
+       tx.update(doc.ref,{active:!d.active});
+      });
+      await refresh();
+     }catch(e){toggle.textContent='Gagal. Perbarui daftar';toggle.disabled=false;}
+    };
+    row.append(label,dates,copy,toggle);
+    section.append(row);
+   }
+   heading.textContent=state+' ('+count+')';
+   list.append(section);
+  }
  }
- button.onclick=async()=>{button.disabled=true;try{if(!await isAdmin())throw Error('Akses admin diperlukan');const draft=PakKomApkAccess.validateDraft({code:PakKomApkAccess.generateCode(),title:el('apkTitle').value,url:el('apkUrl').value,startAt:new Date(el('apkStart').value).getTime(),endAt:new Date(el('apkEnd').value).getTime(),active:true});const ref=col.doc(draft.code);await db.runTransaction(async tx=>{if((await tx.get(ref)).exists)throw Error('Kode bertabrakan, coba lagi.');tx.set(ref,draft);});message.textContent='Kode berhasil dibuat: '+draft.code;await refresh();}catch(e){message.textContent='Gagal: '+e.message;}finally{button.disabled=false;}};
+ async function refresh(append=false){
+  const current=++generation;
+  more.disabled=reload.disabled=true;
+  if(!append){records.clear();more.hidden=true;list.textContent='Memuat…';}
+  try{
+   let query=col.orderBy('endAt','desc').limit(50);
+   if(append)query=query.startAfter(cursor);
+   const snap=await query.get({source:'server'});
+   if(current!==generation)return;
+   snap.forEach(doc=>{records.set(doc.id,doc);cursor=doc;});
+   more.hidden=snap.size<50;
+   render();
+  }catch(e){if(current===generation)list.textContent='Kode belum dapat dimuat. Periksa akses dan koneksi.';}
+  finally{if(current===generation)more.disabled=reload.disabled=false;}
+ }
+ more.onclick=()=>refresh(true);
+ reload.onclick=()=>refresh();
+ el('apkForm').onsubmit=async event=>{
+  event.preventDefault();
+  if(button.disabled)return;
+  button.disabled=true;
+  message.textContent='Membuat kode…';
+  try{
+   const draft=await api.reserve(db,{title:el('apkTitle').value,url:el('apkUrl').value,
+    startAt:new Date(el('apkStart').value).getTime(),endAt:new Date(el('apkEnd').value).getTime(),active:true});
+   message.textContent='Kode berhasil dibuat: '+draft.code;
+   await refresh();
+  }catch(e){message.textContent='Gagal: '+e.message;}
+  finally{button.disabled=false;}
+ };
  await refresh();
 }
