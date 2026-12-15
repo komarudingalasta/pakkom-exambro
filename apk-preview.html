@@ -1,3 +1,56 @@
 <!doctype html>
-<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PakKom Exambro • Simulasi APK</title><link rel="stylesheet" href="style.css?v=28.7.2"></head>
-<body><main class="wrap" style="max-width:480px;margin:24px auto;padding:16px"><section class="card"><h1>PakKom Exambro</h1><p>Simulasi Mode Kode — tidak terhubung ke database produksi.</p><form id="preview"><label for="code">Kode akses ujian</label><input id="code" class="input" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="MTK926" required><button class="btn block" type="submit">Masuk ujian</button></form><p id="status" role="status" aria-live="polite"></p><hr><p>Gunakan MTK926 (aktif), EXP123 (kedaluwarsa), OFF123 (nonaktif), atau kode lain (tidak ditemukan).</p><button id="reset" class="btn" type="button">Ulangi simulasi</button></section></main><script src="apk-access-code.js?v=28.7.2"></script><script src="apk-preview.js?v=28.7.2"></script></body></html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PakKom Exambro • Simulasi APK</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eff4fb;color:#132948;font:1rem/1.5 system-ui,sans-serif}
+main{max-width:32rem;margin:4vh auto;padding:1rem}
+header{background:#132948;color:white;padding:1.25rem;border-radius:18px 18px 0 0}
+h1{font-size:1.4rem;margin:0 0 .5rem}
+form{background:white;padding:1.25rem;border-radius:0 0 18px 18px;box-shadow:0 8px 24px #13294810}
+fieldset{padding:0;margin:0;border:0;min-width:0}
+legend,label{font-weight:600}
+fieldset label{display:flex;align-items:center;gap:.75rem;padding:.75rem;border:1px solid #bac9dc;border-radius:14px;margin:.5rem 0;cursor:pointer}
+fieldset label:has(:checked){border-color:#2563eb;background:#eff6ff}
+input[type=radio]{accent-color:#2563eb;width:20px;height:20px;margin:0}
+button,input:not([type=radio]){font:inherit;min-height:48px;width:100%;border:1px solid #7487a1;border-radius:12px;padding:.6rem;margin-top:.5rem}
+button{background:#184fc4;color:white;font-weight:600;border:none;cursor:pointer}
+#reset{background:#eff6ff;color:#184da9}
+#code{text-transform:uppercase;font:600 1.4rem monospace;letter-spacing:.3em;text-align:center}
+p{margin:.6rem 0;font-size:.92rem}
+#status{font-weight:600;color:#a02419}
+#status[data-ok=true]{color:#06634f}
+:focus-visible{outline:3px solid #bf6206;outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+<header><h1>PakKom Exambro</h1>Simulasi APK dengan data contoh. Tidak ada koneksi database, penguncian perangkat, atau pengalihan halaman.</header>
+<form id="preview" novalidate>
+<fieldset>
+<legend>Pilih mode ujian</legend>
+<label><input type="radio" name="mode" value="code" checked>Mode Kode</label>
+<label><input type="radio" name="mode" value="link">Mode Link</label>
+<label><input type="radio" name="mode" value="web">Mode Web</label>
+</fieldset>
+<div id="codePanel">
+<label for="code">Kode akses ujian</label>
+<input id="code" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="MTK926" aria-describedby="examples">
+<p id="examples">Coba MTK926 (aktif), FUT123 (terjadwal), EXP123 (kedaluwarsa), atau OFF123 (nonaktif).</p>
+</div>
+<div id="linkPanel" hidden>
+<label for="link">Alamat ujian HTTPS</label>
+<input type="url" id="link" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://example.org">
+</div>
+<p id="webPanel" hidden>Di APK, siswa masuk melalui portal resmi PakKom Exambro.</p>
+<button type="submit">Coba masuk ujian</button>
+<p id="status" role="status" aria-live="polite"></p>
+<button id="reset" type="button">Ulangi simulasi</button>
+</form>
+</main>
+<script src="apk-access-code.js?v=28.8"></script>
+<script src="apk-preview.js?v=28.8"></script>
+</body></html>
