@@ -1,0 +1,21 @@
+name: APK Browser Preview
+on:
+  push:
+    branches: [v28.7-apk-integration]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir preview
+          cp apk-preview.html apk-preview.js apk-access-code.js preview/
+          if [ -f style.css ]; then cp style.css preview/; fi
+          mv preview/apk-preview.html preview/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PakKom-Exambro-iPhone-Preview
+          path: preview/
