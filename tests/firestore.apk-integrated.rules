@@ -219,12 +219,7 @@ service cloud.firestore {
 match /apkAccessCodes/{code} {
   function validRecord() {
     let d = request.resource.data;
-    return code.matches('^[A-Z0-9]{6} {
-      allow read, write: if false;
-    }
-  }
-}
-)
+    return code.matches('^[A-Z0-9]{6}$')
       && d.keys().hasOnly(['code','url','title','startAt','endAt','active'])
       && d.code == code && d.url is string && d.url.size() <= 2048
       && d.url.matches('^https://.+') && d.title is string
