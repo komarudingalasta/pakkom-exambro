@@ -357,3 +357,7 @@ Multi-class recap: shared settings, class-specific records, legacy rows preserve
 
 ## V21.2 Smart Ledger
 - Daftar, Fokus, Matriks; draft lokal; tampilan ringkas. Rules tetap.
+
+## V28.8 kandidat integrasi
+
+Dashboard kode bertahap, autentikasi portal terpisah, verifikasi waktu server pada kandidat Rules, preview sintetis dan perbaikan pemulihan autosave. Transport cadangan tetap nonaktif. Rincian ada di TEST_REPORT.md.

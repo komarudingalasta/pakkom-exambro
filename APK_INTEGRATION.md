@@ -1,7 +1,11 @@
-# APK–Web integration v1
-Code: six uppercase ASCII letters/digits, generated with Web Crypto.
-Entry: https://komarudingalasta.github.io/pakkom-exambro/apk-entry.html#CODE
-The entry page authenticates with Firebase and performs a server-only document get on apkAccessCodes/{CODE}. No list for students. Rules must enforce active and server-time window. HTTPS destination only, no credentials in URL. Never put destination in APK configuration.
-Admin creates codes with transaction collision protection and can revoke. Existing exam collections untouched.
-This is a convenience access mechanism, not a secret URL guarantee. Six-character codes require rate limiting for adversarial use; production rollout blocked until abuse controls and rules are verified. No paid services without approval.
-APK must not claim successful validation before server response. Existing Link and Web modes unchanged. Test expired, disabled, unknown, offline, collision, unauthorized list and admin writes.
+# PakKom Exambro • kontrak integrasi v1
+
+Web V28.8 kandidat dan Android V5.5 kandidat. Dokumen ini menggantikan petunjuk RC1 untuk mode native. Portal Web biasa masih menerima fragmen #CODE.
+
+- Admin membuat kode ASCII enam karakter A–Z atau 0–9 dengan Web Crypto dan reservasi transaksi. Dokumen apkAccessCodes/{CODE} berisi code, title, url HTTPS tanpa kredensial, startAt dan endAt dalam milidetik Unix, serta active boolean. Perubahan dibatasi pada active. Daftar hanya untuk admin.
+- Android meminta https://komarudingalasta.github.io/pakkom-exambro/apk-entry.html?native=1#CODE dalam dialog yang dapat dibatalkan. Jangan memasang APK operasional sebelum portal dan Rules kompatibel tersedia.
+- Portal memakai Firebase Auth password, NIS tanpa awalan dan akun terpetakan aktif. Sesi disimpan di memori aplikasi Firebase terpisah. Portal menulis {code,at:serverTimestamp()} ke apkCodeAttempts/{uid}, kemudian membaca satu dokumen kode langsung dari server. Rules memeriksa identitas, kode yang sama, masa izin 30 detik, jeda 5 detik, active dan startAt <= request.time < endAt. Jangan mengandalkan jam perangkat.
+- Hanya halaman tepat di atas boleh memberikan window.pakkomValidation dengan version 1 dan status login, pending, ok atau error. Hanya ok membawa url. Android memeriksa ulang HTTPS sebelum mengunci. Kode salah, nonaktif, belum mulai dan kedaluwarsa menghasilkan penolakan generik untuk mengurangi enumerasi. Kegagalan atau pembatalan tidak boleh mengunci.
+- Mode Web dibatasi ke direktori resmi. Link dan Kode dibatasi ke origin tujuan dengan pengecualian forms.gle ke docs.google.com/forms/. Uji rantai login eksternal. URL tetap dapat diekstrak dan dapat dibagikan. Penyedia ujian eksternal bertanggung jawab atas otorisasi setiap peserta.
+- Batas per akun tidak menahan serangan banyak akun atau pembacaan berulang selama izin berlaku. Akses tanpa login memerlukan resolver tepercaya dan pembatasan agregat. Jangan memberi akses anonim langsung.
+- Pengawas membuat PIN per sesi sebelum ujian. PIN lama statis dan antarmuka JavaScript finishExam dihentikan. Uji langsung pemulihan sesi, rotasi, penolakan pinning dan keluar lewat menu guru. Tanpa Device Owner, penguncian terbatas pada kemampuan Android.

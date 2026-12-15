@@ -1,4 +1,9 @@
 # APK integration release gate
+## Kandidat V28.8 dan V5.5
+
+Portal kini memakai akun password terverifikasi. Baca ../TEST_REPORT.md dan ../RELEASE_CHECKLIST.md untuk status terbaru. Login legacy, perlindungan data, backup darurat dan perangkat fisik masih menahan rilis.
+
+## Riwayat sebelumnya
 
 - Integration QA #13 and Security QA #6 passed at 928936e.
 - Integrated rules candidate requires verified password student identity; current anonymous portal is incompatible. Do not deploy candidate or merge until resolved.
